@@ -93,8 +93,9 @@ PRESS_REASONING = "low"             # OpenRouter reasoning effort ("" = provider
 PRESS_TEMPERATURE = 0.4
 PRESS_MAX_TOKENS = 2000             # per model call
 PRESS_CALL_TIMEOUT_S = 45.0         # per model call (the sidecar's upstream timeout is 60 s)
-PRESS_REQUEST_LIMIT = 8             # model calls per wake
-PRESS_WAKE_SECONDS = 60.0           # wall-clock limit per wake
+PRESS_REQUEST_LIMIT = 12            # model calls per wake
+PRESS_WAKE_SECONDS = 60.0           # wall-clock limit per negotiate/commit wake
+PRESS_OPEN_WAKE_SECONDS = 100.0     # wall-clock limit for the open wake (opening press + first commit)
 PRESS_MAX_WAKES = 5                 # per movement phase, including open and commit
 PRESS_WAKE_GAP_S = 20.0             # minimum gap between negotiate wakes
 PRESS_COMMIT_MARGIN_S = 75.0        # commit wake starts this long before the deadline

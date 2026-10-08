@@ -146,7 +146,8 @@ class PressPlayer:
         return "\n\n".join(parts)
 
     def wake(self, kind, deadline):
-        seconds = min(config.PRESS_WAKE_SECONDS, deadline - time.time() - config.PRESS_FINAL_MARGIN_S - 5)
+        limit = config.PRESS_OPEN_WAKE_SECONDS if kind == "open" else config.PRESS_WAKE_SECONDS
+        seconds = min(limit, deadline - time.time() - config.PRESS_FINAL_MARGIN_S - 5)
         if seconds < 15:
             return
         self.wake_deadline = time.time() + seconds - 5
@@ -166,6 +167,7 @@ class PressPlayer:
         calls = self.ledger[before:]
         self.trace["press_wakes"] += 1
         self.trace[f"press_wake_{status}"] += 1
+        self.trace[f"press_wake_{kind}_{status}"] += 1
         self.journal.log(event="wake", wake=self.tracker["wake"], turn=self.turn, kind=kind, status=status,
                          seconds=round(time.time() - started, 1), calls=len(calls),
                          cost_usd=round(sum(c["cost_usd"] for c in calls), 6), final=text[:500])

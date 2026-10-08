@@ -108,8 +108,10 @@ final answer or hits a limit. In each movement phase (config in `config.py`, `PR
 | negotiate | unread press waiting and `PRESS_WAKE_GAP_S` (20 s) since the last wake, until `PRESS_COMMIT_MARGIN_S` (75 s) before the deadline; at most `PRESS_MAX_WAKES` (5) wakes per phase | reply, record commitments, re-commit |
 | commit | `PRESS_COMMIT_MARGIN_S` before the deadline | final policy, update the plan |
 
-A wake ends `ok`, `time_limit` (`PRESS_WAKE_SECONDS`, 60 s), `request_limit`
-(`PRESS_REQUEST_LIMIT`, 8 model calls) or `error`. Anything already done stays: sent press
+A wake ends `ok`, `time_limit` (`PRESS_OPEN_WAKE_SECONDS`, 100 s, for the open wake;
+`PRESS_WAKE_SECONDS`, 60 s, otherwise), `request_limit` (`PRESS_REQUEST_LIMIT`, 12 model
+calls) or `error`. The `decision` trace counts each outcome per wake kind
+(`press_wake_<kind>_<status>`). Anything already done stays: sent press
 stands and each `commit_orders` saves orders immediately. `PRESS_FINAL_MARGIN_S` (15 s)
 before the deadline the last saved orders are marked Ready. Press that arrives between
 wakes is queued and shown at the next wake. Retreats and builds are played by
