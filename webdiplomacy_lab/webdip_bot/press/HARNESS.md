@@ -23,6 +23,15 @@ A policy (every key optional):
   of search score, so values between -1 and +1 are a gentle push and 2-5 a strong one.
 - `risk`: 0..1. 0 plans for the average opponent behaviour, 1 for the worst case.
 
+Only pin orders you have actually promised; let search choose the rest. Do not copy a
+whole search result into `require_orders`. Use `forbid_moves_into` for promised DMZs.
+A constrained commit compares against the same policy without those constraints on the
+same opponent samples. If the sampled expected-centre cost exceeds 0.5 (configurable),
+it returns `ERROR` with both plans’ expected/worst centres and differing orders; saved
+orders stay unchanged. Drop unnecessary constraints, or re-commit with
+`commit_orders(policy, accept_cost=true)` if a real promise is worth that cost.
+Repeating the same blocked call without the override does not save orders.
+
 **Notation.** Standard Diplomacy notation with three-letter provinces: "A PAR - BUR",
 "F NTH S A YOR - NWY", "A VIE H", "F BRE - MAO", coasts as "STP/NC". Copy unit and
 province names from the board.

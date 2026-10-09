@@ -110,7 +110,7 @@ final answer or hits a limit. In each movement phase (config in `config.py`, `PR
 
 A wake ends `ok`, `time_limit` (`PRESS_WAKE_SECONDS`, 60 s), `request_limit`
 (`PRESS_REQUEST_LIMIT`, 8 model calls) or `error`. Anything already done stays: sent press
-stands and each `commit_orders` saves orders immediately. `PRESS_FINAL_MARGIN_S` (15 s)
+stands and each successful `commit_orders` saves orders immediately. `PRESS_FINAL_MARGIN_S` (15 s)
 before the deadline the last saved orders are marked Ready. Press that arrives between
 wakes is queued and shown at the next wake. Retreats and builds are played by
 SearchBot/DumbBot without a wake.
@@ -138,7 +138,7 @@ counts, and threat maps come from code. The LLM supplies judgment and language.
 | `evaluate(orders, policy?)` | Expected, worst and best projected centres and per-order success/dislodge rates of a written order set. | `PositionEvaluator`, native adjudicator |
 | `search(policy)` | Best orders under a policy, with the same statistics. Does not change saved orders. | `choose_movement` |
 | `assess_deal(power, their_orders, our_orders, our_forbidden?)` | Expected centres if both sides honour, if they betray, and if we betray. | two searches and one evaluation |
-| `commit_orders(policy)` | Adopt a policy: search and save the orders now (not Ready); re-committing replaces them. | `bot.py` save path |
+| `commit_orders(policy, accept_cost=False)` | Search and save now (not Ready); costly pins require an explicit override. | `press/player.py`, `press/search_service.py` |
 | `send_press(to, text)` | Message one power or ALL (max 8 per phase, 600 characters). | `game/sendmessage` |
 | `conversation(power)` | Recent private thread with one power. | journal |
 | `record_commitment(power, orders?, dmz?, note?)` | Record a promise made this phase (by them or ME) for the referee to check. | journal |
@@ -170,6 +170,41 @@ counts, and threat maps come from code. The LLM supplies judgment and language.
 - *Not built:* a `lookahead` tool (multi-phase rollouts lost in gunboat; revisit with
   measurements).
 
+## Pin-cost check (built)
+
+
+`commit_orders(policy, accept_cost=False)` checks nonempty `require_orders` and
+`forbid_moves_into` in the press layer. It prepares opponent samples once and runs
+constrained and relaxed searches against those same samples, preserving stances,
+trust, expected orders, centre values, and risk. Each optimization gets its own
+search time budget and the same starting RNG state. Search is heuristic; the
+comparison measures the two found plans, not the globally optimal cost of promises.
+It compares unrounded projected centre means (not the search utility score).
+
+If the relaxed mean exceeds the constrained mean by more than
+`PRESS_PIN_COST_THRESHOLD` (default **0.5**), the tool returns `ERROR` with both
+expected/worst centre counts and differing orders, leaving saved orders unchanged.
+An identical blocked policy reuses that error. `accept_cost=true` bypasses the check;
+for the cached blocked policy it saves the reviewed constrained plan, otherwise it
+runs ordinary search. Unconstrained commits use ordinary search. If no matching
+nonempty adjudicable samples exist, the commit proceeds with an explicit
+`pin_comparison.status="unavailable"` and reason, not a claim of zero cost.
+Successful checked commits include the relaxed report under `pin_comparison`.
+
+Four counters start at zero each movement phase:
+
+- `press_pin_compared`: completed, measurable paired comparisons.
+- `press_pin_cost_blocked`: fresh cost refusals; identical cached retries do not count again.
+- `press_pin_cost_accepted`: successful explicit overrides with nonempty constraints,
+  including overrides requested without a prior refusal.
+- `press_pin_relaxed`: a successful later commit with fewer resolved constraints than
+  the pending blocked plan (unique required unit orders plus forbidden provinces).
+  Count once per pending block; a new block replaces it, and accepting the cached
+  blocked plan clears it. This counts fewer constraints, not necessarily a subset;
+  an override with fewer constraints can increment both accepted and relaxed.
+
+Only pin actually promised orders and DMZs; leave the remaining choices to search.
+
 ## Logging (built)
 
 Every seat prints one JSON object per line to stdout (the seat log: local
@@ -184,7 +219,7 @@ Every seat prints one JSON object per line to stdout (the seat log: local
 | `tool_call` | tool, arguments, full result, seconds |
 | `press_in` / `press_out` | message id, sender/recipient, full text |
 | `commitment` / `commitment_verdict` | recorded promises and the referee's kept/broken verdict |
-| `press_commit` | committed policy, resulting orders, expected centres |
+| `press_commit` | committed policy, resulting orders, expected centres, accept_cost, pin_comparison when available |
 | `decision` | per phase: orders diff (`rejected`), search trace counters, policy, LLM cost |
 | `workspace` | after every movement phase: plan.md, notes per power, all commitments |
 

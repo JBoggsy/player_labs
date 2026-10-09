@@ -17,9 +17,10 @@ are shared through the game `state`.
 """
 
 import random
+import time
 from contextlib import contextmanager
 
-from webdip_bot import config, fastadj
+from webdip_bot import config, fastadj, search_moves
 from webdip_bot.press.notation import Notation
 from webdip_bot.search import SearchBot
 from webdip_bot.search_orders import dipmap, fast_orders
@@ -118,6 +119,30 @@ class SearchService:
         report["orders"] = [self.notation.render(o) for o in orders]
         return orders, report, bot.trace
 
+    def compare_constraints(self, policy):
+        """Search both policies against one prepared set of opponent samples."""
+        with overrides(self._config(policy)):
+            bot = self._bot(policy)
+            mine = bot.prepare_movement(self.slots)
+            rng_state = bot.rng.getstate()
+            initial_trace = bot.trace.copy()
+            orders = search_moves.choose_movement(bot, self.slots, mine, time.monotonic())
+            constrained = self._outcomes(bot, orders, rounded=False)
+            trace = bot.trace.copy()
+
+            # Keep beliefs and samples fixed; only release our promises/DMZs.
+            bot.press = dict(bot.press, require={}, forbid_into=set())
+            bot.pinned = {}
+            bot.rng.setstate(rng_state)
+            bot.sims = 0
+            bot.trace.clear()
+            bot.trace.update(initial_trace)
+            relaxed_orders = search_moves.choose_movement(bot, self.slots, mine, time.monotonic())
+            relaxed = self._outcomes(bot, relaxed_orders, rounded=False)
+        constrained["orders"] = [self.notation.render(o) for o in orders]
+        relaxed["orders"] = [self.notation.render(o) for o in relaxed_orders]
+        return orders, constrained, relaxed, trace
+
     def evaluate(self, order_texts, policy=None):
         """Outcome statistics of a written order set (units left out hold)."""
         with overrides(self._config(policy)):
@@ -153,7 +178,7 @@ class SearchService:
         return {unit: [f"{text} ({round(100 * c / n)}%)" for text, c in sorted(opts.items(), key=lambda x: -x[1])[:3]]
                 for unit, opts in sorted(tally.items())}
 
-    def _outcomes(self, bot, orders):
+    def _outcomes(self, bot, orders, rounded=True):
         """Mean/worst projected centres and per-unit success rates across opponent samples."""
         mu, mo = fast_orders(bot.mine_units, orders, bot.parent)
         centres, per_unit = [], [[0, 0] for _ in orders]
@@ -179,6 +204,7 @@ class SearchService:
             if dl:
                 note.append(f"dislodged {round(100 * dl / n)}%")
             units[text] = ", ".join(note) or "-"
-        return {"expected_centres": round(sum(centres) / n, 2), "worst_case_centres": min(centres, default=0),
+        mean = sum(centres) / n
+        return {"expected_centres": round(mean, 2) if rounded else mean, "worst_case_centres": min(centres, default=0),
                 "best_case_centres": max(centres, default=0), "current_centres": bot.b.centers[self.country],
                 "opponent_samples": len(centres), "per_order": units}

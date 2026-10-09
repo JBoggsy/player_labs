@@ -101,3 +101,4 @@ PRESS_COMMIT_MARGIN_S = 75.0        # commit wake starts this long before the de
 PRESS_FINAL_MARGIN_S = 15.0         # orders saved with Ready this long before the deadline
 PRESS_MAX_MESSAGES_PER_PHASE = 8
 PRESS_MAX_MESSAGE_CHARS = 600
+PRESS_PIN_COST_THRESHOLD = 0.5      # expected-centre loss requiring explicit promise override

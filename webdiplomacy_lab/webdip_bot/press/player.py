@@ -10,6 +10,7 @@ Retreats and builds use SearchBot/DumbBot as in gunboat. Without an LLM endpoint
 player is plain Kissinger.
 """
 
+import json
 import os
 import random
 import time
@@ -64,13 +65,54 @@ class PressPlayer:
 
     # --- actions used by tools ---------------------------------------------------------
 
-    def commit(self, policy):
-        orders, report, _ = self.service.search(policy)
+    def commit(self, policy, accept_cost=False):
+        resolved = self.service.resolve(policy)
+        count = len(resolved["require"]) + len(resolved["forbid_into"]) if resolved else 0
+        key = json.dumps(policy, sort_keys=True)
+        blocked = self.pin_blocked
+        if blocked and blocked["key"] == key:
+            if not accept_cost:
+                raise ValueError(blocked["error"])
+            orders, report = blocked["orders"], blocked["report"]
+        elif count and not accept_cost:
+            orders, report, relaxed, _ = self.service.compare_constraints(policy)
+            comparable = report["opponent_samples"] > 0 and report["opponent_samples"] == relaxed["opponent_samples"]
+            report["pin_comparison"] = {"status": "compared" if comparable else "unavailable",
+                                        "relaxed": relaxed, "threshold": config.PRESS_PIN_COST_THRESHOLD}
+            if comparable:
+                self.trace["press_pin_compared"] += 1
+                cost = relaxed["expected_centres"] - report["expected_centres"]
+                if cost > config.PRESS_PIN_COST_THRESHOLD:
+                    differences = [f"{pinned} -> {free}" for pinned, free in zip(report["orders"], relaxed["orders"])
+                                   if pinned != free]
+                    error = (f"Constraints cost {cost:.2f} expected centres. "
+                             f"Constrained: expected {report['expected_centres']:.2f}, "
+                             f"worst {report['worst_case_centres']}; "
+                             f"relaxed: expected {relaxed['expected_centres']:.2f}, "
+                             f"worst {relaxed['worst_case_centres']}. "
+                             f"Differing orders (constrained -> relaxed): {'; '.join(differences)}. "
+                             "Re-commit with accept_cost=true if this is a real promise worth keeping, "
+                             "or drop constraints and re-commit. Saved orders are unchanged.")
+                    self.pin_blocked = {"key": key, "count": count, "orders": orders, "report": report, "error": error}
+                    self.trace["press_pin_cost_blocked"] += 1
+                    raise ValueError(error)
+            else:
+                report["pin_comparison"]["reason"] = "No matching nonempty adjudicable samples; cost check skipped."
+        else:
+            orders, report, _ = self.service.search(policy)
         self.api.orders(self.context, orders, ready="No")
         self.policy, self.orders = policy, orders
         self.trace["press_commits"] += 1
+        if count and accept_cost:
+            self.trace["press_pin_cost_accepted"] += 1
+        if blocked and count < blocked["count"]:
+            self.trace["press_pin_relaxed"] += 1
+            self.pin_blocked = None
+        elif blocked and blocked["key"] == key and accept_cost:
+            self.pin_blocked = None
         self.journal.log(event="press_commit", turn=self.turn, press_policy=policy, orders=report["orders"],
-                         expected_centres=report["expected_centres"])
+                         expected_centres=report["expected_centres"], accept_cost=accept_cost,
+                         pin_comparison=report.get("pin_comparison"))
         return report
 
     def send(self, to, text):
@@ -187,6 +229,9 @@ class PressPlayer:
         self.policy = None
         self.orders, report, trace = self.service.search(None)
         self.trace = trace
+        self.pin_blocked = None
+        for name in ("press_pin_compared", "press_pin_cost_blocked", "press_pin_cost_accepted", "press_pin_relaxed"):
+            self.trace[name] = 0
         self.api.orders(context, self.orders, ready="No")
         history_ref = (context.get("files") or {}).get("history")
         if history_ref:

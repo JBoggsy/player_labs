@@ -82,6 +82,39 @@ is tracked even when `DIPLO=0`; the evaluator decides whether to use it.
 Activation counters: `press_expected_order_sampled`, `press_ally_attack_removed`,
 `press_forbidden_seed_order`, `press_pruned_alternatives`.
 
+
+`commit_orders(policy, accept_cost=False)` checks nonempty `require_orders` and
+`forbid_moves_into` in the press layer. It prepares opponent samples once and runs
+constrained and relaxed searches against those same samples, preserving stances,
+trust, expected orders, centre values, and risk. Each optimization gets its own
+search time budget and the same starting RNG state. Search is heuristic; the
+comparison measures the two found plans, not the globally optimal cost of promises.
+It compares unrounded projected centre means (not the search utility score).
+
+If the relaxed mean exceeds the constrained mean by more than
+`PRESS_PIN_COST_THRESHOLD` (default **0.5**), the tool returns `ERROR` with both
+expected/worst centre counts and differing orders, leaving saved orders unchanged.
+An identical blocked policy reuses that error. `accept_cost=true` bypasses the check;
+for the cached blocked policy it saves the reviewed constrained plan, otherwise it
+runs ordinary search. Unconstrained commits use ordinary search. If no matching
+nonempty adjudicable samples exist, the commit proceeds with an explicit
+`pin_comparison.status="unavailable"` and reason, not a claim of zero cost.
+Successful checked commits include the relaxed report under `pin_comparison`.
+
+Four counters start at zero each movement phase:
+
+- `press_pin_compared`: completed, measurable paired comparisons.
+- `press_pin_cost_blocked`: fresh cost refusals; identical cached retries do not count again.
+- `press_pin_cost_accepted`: successful explicit overrides with nonempty constraints,
+  including overrides requested without a prior refusal.
+- `press_pin_relaxed`: a successful later commit with fewer resolved constraints than
+  the pending blocked plan (unique required unit orders plus forbidden provinces).
+  Count once per pending block; a new block replaces it, and accepting the cached
+  blocked plan clears it. This counts fewer constraints, not necessarily a subset;
+  an override with fewer constraints can increment both accepted and relaxed.
+
+Only pin actually promised orders and DMZs; leave the remaining choices to search.
+
 ## How to tune / extend
 
 `config.py` is the canonical flat tuning surface. `policy_class` applies the named

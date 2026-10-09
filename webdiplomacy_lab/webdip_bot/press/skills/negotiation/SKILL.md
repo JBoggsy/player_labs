@@ -16,5 +16,9 @@ description: How to make, test and record deals (DMZs, supports, spheres of infl
 4. **When they agree, record it.** `record_commitment` for their side and for yours
    (`power="ME"`). Then `commit_orders` with: stance ally, their promised orders in
    `expected_orders`, your promised orders in `require_orders`, the DMZ in `forbid_moves_into`.
+   Only pin orders you have actually promised; let search choose the rest. Do not pin
+   an entire suggested plan. If `commit_orders` returns a pin-cost `ERROR`, review both
+   plans and their differing orders. Drop unnecessary constraints, or explicitly retry
+   with `accept_cost=true` when keeping a real promise is worth the shown cost.
 5. **Follow up on verdicts.** If a promise was broken, lower trust in your note on that
    power, set its stance to neutral or hostile, and say so briefly. If kept, raise trust.

@@ -151,9 +151,10 @@ class Toolbox:
                      "our_forbidden": our_forbidden}
         return self._guard("assess_deal", arguments, run)
 
-    def commit_orders(self, policy: dict) -> str:
-        """Adopt a policy for THIS phase: runs the search and saves the resulting orders to the server now (you can re-commit later). Returns the orders that will be played."""
-        return self._guard("commit_orders", {"policy": policy}, lambda: self.p.commit(policy))
+    def commit_orders(self, policy: dict, accept_cost: bool = False) -> str:
+        """Search and save THIS phase's orders (you can re-commit later). Costly constraints return ERROR; accept_cost=true explicitly skips that check to keep a real promise."""
+        return self._guard("commit_orders", {"policy": policy, "accept_cost": accept_cost},
+                           lambda: self.p.commit(policy, accept_cost))
 
     def send_press(self, to: str, text: str) -> str:
         """Send a message. `to` is a power name (private) or ALL (public). Keep it under 600 characters."""
