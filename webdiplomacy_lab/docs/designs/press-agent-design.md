@@ -137,11 +137,11 @@ counts, and threat maps come from code. The LLM supplies judgment and language.
 | `predict(power)` | Most likely orders of one power (top 3 per unit with frequencies) under the opponent model and our committed policy. | `OpponentModel` level-1 sampling |
 | `evaluate(orders, policy?)` | Expected, worst and best projected centres and per-order success/dislodge rates of a written order set. | `PositionEvaluator`, native adjudicator |
 | `search(policy)` | Best orders under a policy, with the same statistics. Does not change saved orders. | `choose_movement` |
-| `assess_deal(power, their_orders, our_orders, our_forbidden?)` | Expected centres if both sides honour, if they betray, and if we betray. | two searches and one evaluation |
+| `assess_deal(power, their_orders, our_orders, our_forbidden?)` | Expected centres if both sides honour, if they betray, and if we betray; accept/counter/reject versus the initial Kissinger floor. Checks the partner for this phase. | two searches and one evaluation |
 | `commit_orders(policy)` | Adopt a policy: search and save the orders now (not Ready); re-committing replaces them. | `bot.py` save path |
 | `send_press(to, text)` | Message one power or ALL (max 8 per phase, 600 characters). | `game/sendmessage` |
 | `conversation(power)` | Recent private thread with one power. | journal |
-| `record_commitment(power, orders?, dmz?, note?)` | Record a promise made this phase (by them or ME) for the referee to check. | journal |
+| `record_commitment(power, orders?, dmz?, note?, partner?)` | Record a promise for the referee; our own promises require an explicit checked partner. | journal |
 | `update_plan(text)`, `note_power(power, text)` | Rewrite plan.md or the notes on one power. | workspace |
 | `read_skill(name)` | Load one skill's full text. | `skills/` |
 
@@ -153,6 +153,40 @@ counts, and threat maps come from code. The LLM supplies judgment and language.
 - **Centre values per power** (extra value per centre taken from that power).
 - **Risk** (0 = mean over opponent samples, 1 = worst case). Other search settings
   (opponent level, samples, budget) stay at the personality's values.
+
+## Deal checks (built)
+
+Before offering or agreeing, the prompt directs the agent to assess the deal. Code
+requires a successful same-phase `assess_deal` or explicit `search` containing a
+partner's expected orders before recording our promise to that partner. ME, US,
+SELF and our full or abbreviated power name all take the own-promise gate.
+Foreign-promise records remain unrestricted. Own promises require `partner=POWER`;
+no counterparty is inferred from free text.
+
+`commit_orders` gates every power in resolved expected orders and every ally absent
+from the previous movement phase's final committed policy. That prior ally set
+survives retreats/builds and is captured before the new phase clears its policy.
+Standing allies need no repeated assessment for stance alone, but expected orders
+and own promises require checks every phase. Country IDs are resolved from board
+units for expected orders. Checks persist across wakes, reset each movement phase,
+and appear in the briefing alongside standing allies. All press power-name inputs
+accept ENG/FRA/ITA/GER/AUS/TUR/RUS case-insensitively; stance/trust keys normalize to
+country IDs before joining.
+
+Failed or expired tools, `evaluate`, stance-only searches and internal commit
+searches do not qualify a partner. An ERROR lists missing partners before search
+or save; the agent can check them and retry, leave saved orders alone, or commit
+an empty independent policy. No automatic approval or extra retry loop is added.
+`assess_deal` validates that supplied foreign orders belong to its named partner;
+empty lists support DMZs. Its existing two searches and evaluation compare against
+the cached initial Kissinger expected centres: reject when honouring loses centres;
+otherwise counter when betrayal loses centres; otherwise accept. The recommendation
+includes both deltas and the betrayal worst case without an extra simulation.
+
+Limits: independently sampled projections are neither guarantees nor long-term
+values. A check qualifies a power for the phase, not an exact deal, and the model
+may disagree with the recommendation. Free-text `send_press` is not mechanically
+gated; prompts require checking before verbal agreement.
 
 ## SearchBot changes (built)
 
@@ -185,8 +219,18 @@ Every seat prints one JSON object per line to stdout (the seat log: local
 | `press_in` / `press_out` | message id, sender/recipient, full text |
 | `commitment` / `commitment_verdict` | recorded promises and the referee's kept/broken verdict |
 | `press_commit` | committed policy, resulting orders, expected centres |
-| `decision` | per phase: orders diff (`rejected`), search trace counters, policy, LLM cost |
+| `decision` | per phase: orders diff (`rejected`), search and deal-check trace counters, policy, LLM cost |
 | `workspace` | after every movement phase: plan.md, notes per power, all commitments |
+
+The per-phase `decision.trace` initializes four deal-check counters to zero:
+`press_assess_deal` counts completed successful explicit assessments;
+`press_search_calls` counts completed successful explicit searches (not floor,
+assessment internals or commit searches); `press_deal_gate_blocked` counts gate
+refusals, including missing partner; `press_deal_gate_passed` counts calls whose
+required checks passed, even if later search/save fails. Gate counts are per call,
+not per power. Independent policies, foreign promises and standing-ally-only
+commits do not increment gate passage. `tool_call.arguments.partner` identifies
+our promise's counterparty; `commitment`/`press_commit` prove completed actions.
 
 The launcher adds `private_press` (every private message of the seat) at game end. The
 viewer (`tools/game_viewer.py`) joins it with the replay's public messages.

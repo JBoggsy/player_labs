@@ -82,6 +82,38 @@ is tracked even when `DIPLO=0`; the evaluator decides whether to use it.
 Activation counters: `press_expected_order_sampled`, `press_ally_attack_removed`,
 `press_forbidden_seed_order`, `press_pruned_alternatives`.
 
+The press harness checks deals before recording our promises or adopting dependent
+policies. `record_commitment` for ME (also US, SELF or our power name) requires
+`partner=POWER` and a successful same-phase `assess_deal` or explicit `search` with
+that partner's expected orders. `commit_orders` requires the same check for each
+expected-order power and each ally absent from the previous movement phase's final
+policy. Standing ally stances carry over without rechecking; fresh expected orders
+and own promises do not. Checks survive wakes but reset each movement phase. The
+briefing lists checked partners and standing allies. ERROR leaves saved orders
+unchanged; an independent empty policy remains available. Free-text press is guided
+by the prompt, not gated by code.
+
+`assess_deal` adds a recommendation versus the initial Kissinger expected centres:
+reject if both honour loses centres; otherwise counter if betrayal loses centres;
+otherwise accept. It retains betrayal worst case and all three scenario reports.
+These are independently sampled projections, not guaranteed or long-term outcomes.
+Checks qualify a power, not an exact deal, and do not enforce the recommendation.
+All press power-name inputs accept ENG/FRA/ITA/GER/AUS/TUR/RUS case-insensitively,
+including mixed abbreviated/full keys in policy stance and trust fields.
+
+Additional per-phase `decision.trace` counters (initialized to zero):
+
+- `press_assess_deal`: completed successful explicit assessments.
+- `press_search_calls`: completed successful explicit search calls, excluding floor,
+  assessment internals and commit searches.
+- `press_deal_gate_blocked`: gate refusals, including missing partner, once per call.
+- `press_deal_gate_passed`: calls with required checks that passed the gate, once per
+  call, even if a later search/save fails. Independent policies and foreign promises
+  do not count; standing-ally-only commits do not need a gate check.
+
+Tool logs retain arguments (including partner), results and errors; `commitment`
+and `press_commit` events distinguish gate passage from a completed action.
+
 ## How to tune / extend
 
 `config.py` is the canonical flat tuning surface. `policy_class` applies the named

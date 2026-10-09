@@ -56,16 +56,17 @@ class SearchService:
             return None
         n, b = self.notation, self.b
         stances = {}
+        trusts = {n.country_id(name): float(value) for name, value in (policy.get("trust") or {}).items()}
         for name, stance in (policy.get("stances") or {}).items():
             stance = str(stance).lower()
             if stance not in ("ally", "neutral", "hostile"):
                 raise ValueError(f"stance for {name} must be ally, neutral or hostile")
-            trust = float((policy.get("trust") or {}).get(name, DEFAULT_TRUST))
-            stances[n.country_id(name)] = (stance, min(max(trust, 0.0), 1.0))
-        for name, trust in (policy.get("trust") or {}).items():
             cid = n.country_id(name)
+            trust = trusts.get(cid, DEFAULT_TRUST)
+            stances[cid] = (stance, min(max(trust, 0.0), 1.0))
+        for cid, trust in trusts.items():
             if cid not in stances:
-                stances[cid] = ("neutral", min(max(float(trust), 0.0), 1.0))
+                stances[cid] = ("neutral", min(max(trust, 0.0), 1.0))
         expected = {}
         for text in policy.get("expected_orders") or []:
             unit, order = n.parse(text)

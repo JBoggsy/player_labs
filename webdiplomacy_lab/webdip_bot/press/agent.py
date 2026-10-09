@@ -125,8 +125,14 @@ class Toolbox:
         return self._guard("predict", {"power": power}, lambda: self.p.service.predict(power, self.p.policy))
 
     def search(self, policy: dict) -> str:
-        """Run look-ahead search under a policy and return the best orders for your units with expected/worst-case centres and per-order success rates. Policy keys (all optional): stances {POWER: ally|neutral|hostile}, trust {POWER: 0-1}, expected_orders [other powers' promised orders], forbid_moves_into [provinces], require_orders [your orders that must be played], center_values {POWER: bonus per centre taken from them}, risk 0-1. Does not change your submitted orders."""
-        return self._guard("search", {"policy": policy}, lambda: self.p.service.search(policy)[1])
+        """Run look-ahead search under a policy and return the best orders for your units with expected/worst-case centres and per-order success rates. Policy keys (all optional): stances {POWER: ally|neutral|hostile}, trust {POWER: 0-1}, expected_orders [other powers' promised orders], forbid_moves_into [provinces], require_orders [your orders that must be played], center_values {POWER: bonus per centre taken from them}, risk 0-1. Does not change your submitted orders. A successful call checks powers in expected_orders for this phase; ally stances alone do not qualify."""
+        def run():
+            resolved = self.p.service.resolve(policy)
+            _, report, _ = self.p.service.search(policy)
+            self.p.checked_powers.update((resolved or {}).get("expected", {}))
+            self.p.trace["press_search_calls"] += 1
+            return report
+        return self._guard("search", {"policy": policy}, run)
 
     def evaluate(self, orders: list[str], policy: dict | None = None) -> str:
         """Score a specific set of your orders (standard notation, e.g. "A PAR - BUR"; units left out hold) against sampled opponents under an optional policy."""
@@ -135,15 +141,37 @@ class Toolbox:
 
     def assess_deal(self, power: str, their_orders: list[str], our_orders: list[str],
                     our_forbidden: list[str] | None = None) -> str:
-        """Value a proposed deal with one power: expected centres if both sides honour it, if they betray you, and if you betray them."""
+        """Check a deal before agreeing: returns projected centres and an accept/counter/reject recommendation versus the phase's Kissinger floor. Empty orders are valid for a DMZ. Qualifies this partner for own promises and dependent commits this phase."""
         def run():
+            cid = self.p.service.notation.country_id(power)
+            if cid == self.p.country:
+                raise ValueError("assess_deal needs a foreign power")
+            for text in their_orders:
+                unit, _ = self.p.service.notation.parse(text)
+                if int(unit["countryID"]) != cid:
+                    raise ValueError(f"{text!r} is not a {POWER[cid]} unit")
             honour = {"stances": {power: "ally"}, "trust": {power: 1.0}, "expected_orders": their_orders,
                       "require_orders": our_orders, "forbid_moves_into": our_forbidden or []}
             _, both, _ = self.p.service.search(honour)
             _, they_betray = self.p.service.evaluate(both["orders"], {"stances": {power: "hostile"}})
             _, we_betray, _ = self.p.service.search({"stances": {power: "ally"}, "trust": {power: 1.0},
                                                      "expected_orders": their_orders})
-            return {"both_honour": {"expected_centres": both["expected_centres"], "our_orders": both["orders"]},
+            floor = self.p.floor_report["expected_centres"]
+            gain = round(both["expected_centres"] - floor, 2)
+            betrayal_gain = round(they_betray["expected_centres"] - floor, 2)
+            if gain < 0:
+                recommendation = "reject"
+            elif betrayal_gain < 0:
+                recommendation = "counter"
+            else:
+                recommendation = "accept"
+            self.p.checked_powers.add(cid)
+            self.p.trace["press_assess_deal"] += 1
+            return {"recommendation": f"{recommendation}: both honour {gain:+.2f} expected centres vs "
+                    f"Kissinger floor {floor:.2f}; they betray {betrayal_gain:+.2f} "
+                    f"(worst case {they_betray['worst_case_centres']}). Sampled projections, not guarantees.",
+                    "floor_expected_centres": floor,
+                    "both_honour": {"expected_centres": both["expected_centres"], "our_orders": both["orders"]},
                     "they_betray": {"expected_centres": they_betray["expected_centres"],
                                     "worst_case_centres": they_betray["worst_case_centres"]},
                     "we_betray": {"expected_centres": we_betray["expected_centres"], "our_orders": we_betray["orders"]}}
@@ -152,7 +180,7 @@ class Toolbox:
         return self._guard("assess_deal", arguments, run)
 
     def commit_orders(self, policy: dict) -> str:
-        """Adopt a policy for THIS phase: runs the search and saves the resulting orders to the server now (you can re-commit later). Returns the orders that will be played."""
+        """Search and save a policy for THIS phase (you can re-commit later). First assess_deal, or search with expected_orders, for each power whose orders you rely on or ally absent from last phase's final policy. An ERROR leaves saved orders unchanged; an empty policy is always available."""
         return self._guard("commit_orders", {"policy": policy}, lambda: self.p.commit(policy))
 
     def send_press(self, to: str, text: str) -> str:
@@ -167,10 +195,11 @@ class Toolbox:
         return self._guard("conversation", {"power": power}, run)
 
     def record_commitment(self, power: str, orders: list[str] | None = None, dmz: list[str] | None = None,
-                          note: str = "") -> str:
-        """Record a promise made THIS phase so the referee checks it after adjudication. `power` is who promised (a power name, or ME for your own promise); `orders` are promised orders in standard notation; `dmz` are provinces that power promised not to enter."""
-        return self._guard("record_commitment", {"power": power, "orders": orders, "dmz": dmz, "note": note},
-                           lambda: self.p.record_commitment(power, orders or [], dmz or [], note))
+                          note: str = "", partner: str | None = None) -> str:
+        """Record a promise THIS phase for the referee. `power` is who promised (or ME), `orders` their promised orders, `dmz` provinces they will not enter. Your own promise requires partner=POWER and a prior assess_deal for that partner (or search with their expected_orders) this phase. Foreign promises need no check."""
+        return self._guard("record_commitment", {"power": power, "orders": orders, "dmz": dmz, "note": note,
+                                                "partner": partner},
+                           lambda: self.p.record_commitment(power, orders or [], dmz or [], note, partner))
 
     def update_plan(self, text: str) -> str:
         """Replace your plan.md (objectives, alliance map, intentions for next phases). Keep it under 3000 characters."""
@@ -182,9 +211,7 @@ class Toolbox:
     def note_power(self, power: str, text: str) -> str:
         """Replace your notes on one power (disposition toward you, trust, goals, style, promises). Keep it under 1800 characters."""
         def run():
-            name = power.strip().upper()
-            if name not in POWER.values():
-                raise ValueError(f"unknown power {power!r}")
+            name = POWER[self.p.service.notation.country_id(power)]
             self.p.workspace.set_note(name, text)
             return f"notes on {name} saved"
         return self._guard("note_power", {"power": power, "text": text}, run)

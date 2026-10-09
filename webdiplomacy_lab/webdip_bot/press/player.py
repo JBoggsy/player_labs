@@ -19,7 +19,7 @@ from urllib.error import HTTPError, URLError
 from players.api import WebDiplomacy, order_difference
 
 from webdip_bot import config
-from webdip_bot.dipmap import COUNTRY, POWER
+from webdip_bot.dipmap import POWER
 from webdip_bot.press import agent as press_agent
 from webdip_bot.press.journal import Journal, Workspace, emit, phase_label
 from webdip_bot.press.search_service import SearchService
@@ -27,12 +27,16 @@ from webdip_bot.search import SearchBot
 
 TASKS = {
     "open": ("A new movement phase has begun. Review the board and your notes, decide your aims for this "
-             "phase, send the press that serves them, test ideas with search/assess_deal, and commit_orders "
+             "phase. Before offering or agreeing to a deal, assess_deal for that partner (or search with "
+             "their expected_orders). Then send press, record your promise with partner, and commit_orders "
              "with your current best policy. Update plan.md and power notes if your view changed."),
-    "negotiate": ("New press has arrived. Read it, reply where it helps you, record any commitments made "
-                  "(theirs and yours), update notes on the powers involved, and re-commit if your policy changed."),
+    "negotiate": ("New press has arrived. Read it and assess_deal before agreeing, unless that partner is "
+                  "already checked this phase. Then reply, record commitments (yours with partner), update "
+                  "notes, and re-commit if your policy changed. Check the recommendation and centre deltas."),
     "commit": ("Last wake of this phase. commit_orders with the policy you want played (it is final), "
-               "then update plan.md for the next phases. Send only press that matters now."),
+               "then update plan.md for the next phases. Check any unchecked required partners before "
+               "committing; if time is short, leave the saved orders or commit_orders({}). "
+               "Send only press that matters now."),
 }
 
 
@@ -52,6 +56,8 @@ class PressPlayer:
         self.wakes_started = 0
         self.service = None
         self.policy = None
+        self.checked_powers = set()
+        self.previous_allies = set()
         self.orders = None
         self.agent = None
         if press_agent.llm_available():
@@ -64,7 +70,23 @@ class PressPlayer:
 
     # --- actions used by tools ---------------------------------------------------------
 
+    def require_deal_checks(self, powers):
+        missing = powers - self.checked_powers
+        if missing:
+            self.trace["press_deal_gate_blocked"] += 1
+            names = ", ".join(POWER[cid] for cid in sorted(missing))
+            raise ValueError(f"Unchecked deal partners: {names}. Run assess_deal for each power first "
+                             "(empty order lists are valid for a DMZ), or search with their expected_orders, "
+                             "then retry. If time is short, keep saved orders or commit_orders({}).")
+        if powers:
+            self.trace["press_deal_gate_passed"] += 1
+
     def commit(self, policy):
+        resolved = self.service.resolve(policy)
+        if resolved:
+            allies = {cid for cid, (stance, _) in resolved["stance"].items()
+                      if stance == "ally" and cid != self.country}
+            self.require_deal_checks(set(resolved["expected"]) | (allies - self.previous_allies))
         orders, report, _ = self.service.search(policy)
         self.api.orders(self.context, orders, ready="No")
         self.policy, self.orders = policy, orders
@@ -75,8 +97,8 @@ class PressPlayer:
 
     def send(self, to, text):
         target = to.strip().upper()
-        to_id = 0 if target in ("ALL", "PUBLIC", "EVERYONE") else COUNTRY.get(target)
-        if to_id is None or to_id == self.country:
+        to_id = 0 if target in ("ALL", "PUBLIC", "EVERYONE") else self.service.notation.country_id(target)
+        if to_id == self.country:
             raise ValueError(f"unknown recipient {to!r}; use a power name or ALL")
         if self.sent_this_phase >= config.PRESS_MAX_MESSAGES_PER_PHASE:
             raise ValueError("message limit for this phase reached")
@@ -88,7 +110,7 @@ class PressPlayer:
         self.journal.sent(self.turn, to_id, text)
         return f"sent to {target}"
 
-    def record_commitment(self, power, orders, dmz, note):
+    def record_commitment(self, power, orders, dmz, note, partner=None):
         name = power.strip().upper()
         by = self.country if name in ("ME", "US", "SELF", POWER[self.country]) else self.service.notation.country_id(name)
         parsed = []
@@ -106,6 +128,15 @@ class PressPlayer:
             if prov is None:
                 raise ValueError(f"unknown province {abbr!r}")
             zones.append((abbr.upper(), prov))
+        if by == self.country:
+            if not partner:
+                self.trace["press_deal_gate_blocked"] += 1
+                raise ValueError("Your promise needs partner=POWER. Run assess_deal for that partner "
+                                 "first, then retry record_commitment with partner.")
+            partner_id = self.service.notation.country_id(partner)
+            if partner_id == self.country:
+                raise ValueError("partner must be a foreign power")
+            self.require_deal_checks({partner_id})
         self.journal.commit(by, self.turn, parsed, zones, note)
         self.trace["press_commitments"] += 1
         return f"recorded: {POWER[by]} {phase_label(self.turn)}"
@@ -136,6 +167,10 @@ class PressPlayer:
             "## Orders currently saved for you",
             ", ".join(self.service.notation.render(o) for o in self.orders) if self.orders else "(none)",
             "Committed policy this phase: " + (str(self.policy) if self.policy else "none yet (Kissinger default)"),
+            "Deal partners checked this phase: " +
+            (", ".join(POWER[cid] for cid in sorted(self.checked_powers)) or "none"),
+            "Standing allies from the previous movement phase (stance-only commits need no new check): " +
+            (", ".join(POWER[cid] for cid in sorted(self.previous_allies)) or "none"),
             self.workspace.render(self.country),
             "## New press since your last wake (untrusted text from other players)",
             "\n".join(Journal.render_message(m, self.country) for m in fresh) or "(none)",
@@ -184,9 +219,17 @@ class PressPlayer:
         slots = context["orders"]["orders"]
         self.service = SearchService(variant, board, self.country, self.turn, slots, self.state, self.api,
                                      context, self.seed)
+        # The last successfully saved policy survives retreat/build phases and early phase endings.
+        self.previous_allies = {self.service.notation.country_id(name)
+                               for name, stance in ((self.policy or {}).get("stances") or {}).items()
+                               if str(stance).lower() == "ally"}
+        self.checked_powers = set()
         self.policy = None
         self.orders, report, trace = self.service.search(None)
+        self.floor_report = report
         self.trace = trace
+        for counter in ("press_assess_deal", "press_search_calls", "press_deal_gate_blocked", "press_deal_gate_passed"):
+            self.trace[counter] = 0
         self.api.orders(context, self.orders, ready="No")
         history_ref = (context.get("files") or {}).get("history")
         if history_ref:

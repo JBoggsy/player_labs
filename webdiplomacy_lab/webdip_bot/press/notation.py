@@ -68,7 +68,10 @@ class Notation:
         return POWER[int(country_id)]
 
     def country_id(self, name):
-        cid = COUNTRY.get(name.strip().upper())
+        key = name.strip().upper()
+        cid = COUNTRY.get(key)
+        if cid is None:
+            cid = next((cid for cid, power in POWER.items() if key == power[:3]), None)
         if cid is None:
             raise ValueError(f"unknown power {name!r}; use one of {', '.join(POWER.values())}")
         return cid
