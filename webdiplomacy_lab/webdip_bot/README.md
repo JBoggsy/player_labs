@@ -82,6 +82,58 @@ is tracked even when `DIPLO=0`; the evaluator decides whether to use it.
 Activation counters: `press_expected_order_sampled`, `press_ally_attack_removed`,
 `press_forbidden_seed_order`, `press_pruned_alternatives`.
 
+
+### Permanent distrust in the press harness
+
+The journal permanently marks a power after one issued Move or Support move into
+our unit provinces or owned supply centres if our last successfully saved policy
+for that movement phase treated it as **ally OR effective trust >= 0.5**. The snapshot
+uses that phase's board and resolved trust (including the 0.7 default for specified
+stances/expected orders). Omitted powers without those fields are not trusted.
+Re-commits replace the snapshot only after the save returns successfully. Failed
+attacks count; support of our own moves does not. This is an operational betrayal
+rule: an agreed bounce can qualify, even without a broken promise.
+
+`Journal` keeps the first evidence permanently and checks each completed movement
+once. History is read before movement wakes, in retreats/builds, and at game end
+when the API supplies history. Missing history/snapshots produce no guessed mark;
+read errors are logged and later observations can retry. An early phase end does
+not lose the saved snapshot. A 404 finish cannot fetch final evidence. Each briefing
+starts with `MARKED LIAR: POWER (evidence: ...)`; notes and messages cannot erase it.
+
+`SearchService.resolve` enforces the mark for every press search operation, including
+`assess_deal`'s hypothetical policies. Requested ally stance raises `ERROR` before
+saving orders. Otherwise `PRESS_LIAR_MAX_TRUST` (default **0.1**) caps explicit and
+implicit trust, and marked powers' expected orders are discarded. Unrelated policy
+fields remain intact. A plain no-policy floor creates no cooperative assumptions
+and does not erase marks. Search/evaluate reports expose `effective_policy`; search
+also exposes `trusted_powers`. Successful commits save/log the effective policy,
+while changed policies emit `press_liar_policy` with requested and effective values.
+Prediction keeps its existing result format; any clamp is still logged.
+
+Recorded commitment checks remain advisory. The briefing labels broken entries
+**unverified breach claims (may be recording errors)** and gives per-power counts
+across the full ledger; duplicate records count separately. Recent individual
+kept/broken/pending entries remain visible. The comparison checks issued orders,
+not tactical success or whether the other power actually promised them. Ledger
+verdicts never trigger permanent marks. There is no structured-receipt protocol or
+new trust-learning rule for unmarked powers.
+
+Phase counters reset before observing history:
+
+- `press_liar_marked`: newly marked powers this phase.
+- `press_liar_count`: total marked powers in the game, carried across phases.
+- `press_liar_clamped`: processed policies whose trust/expected orders changed;
+  count once per policy, not per field. An `assess_deal` can process several policies.
+- `press_liar_ally_refused`: policies rejected for requesting a marked ally;
+  rejected policies do not also count as clamped.
+
+Movement `decision.trace` includes these counters. Early-ended movements and
+retreat/build/final observations emit `press_liar_phase` with the same counters; a mark discovered in a retreat counts
+there, not again at the next movement. `press_liar_marked` journal events carry the
+power, source/observation turns and actual order/target. Workspace and summary logs
+retain the permanent evidence. The shared gunboat search modules are unchanged.
+
 ## How to tune / extend
 
 `config.py` is the canonical flat tuning surface. `policy_class` applies the named

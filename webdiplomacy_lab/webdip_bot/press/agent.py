@@ -157,7 +157,7 @@ class Toolbox:
         return self._guard("assess_deal", arguments, run)
 
     def commit_orders(self, policy: dict) -> str:
-        """Adopt a policy for THIS phase: runs the search and saves the resulting orders to the server now (you can re-commit later). Returns the orders that will be played."""
+        """Search and save THIS phase's orders (you can re-commit later). Returns orders and effective policy. Marked liars cannot be allies: ERROR leaves saved orders unchanged. Their trust is capped and expected orders ignored."""
         return self._guard("commit_orders", {"policy": policy}, lambda: self.p.commit(policy))
 
     def send_press(self, to: str, text: str) -> str:
@@ -173,7 +173,7 @@ class Toolbox:
 
     def record_commitment(self, power: str, orders: list[str] | None = None, dmz: list[str] | None = None,
                           note: str = "") -> str:
-        """Record a promise made THIS phase so the referee checks it after adjudication. `power` is who promised (a power name, or ME for your own promise); `orders` are promised orders in standard notation; `dmz` are provinces that power promised not to enter."""
+        """Record a claimed promise THIS phase for order comparison after adjudication. Broken records are advisory and never create liar marks. `power` is who promised (a power name, or ME for your own promise); `orders` are promised orders in standard notation; `dmz` are provinces that power promised not to enter."""
         return self._guard("record_commitment", {"power": power, "orders": orders, "dmz": dmz, "note": note},
                            lambda: self.p.record_commitment(power, orders or [], dmz or [], note))
 

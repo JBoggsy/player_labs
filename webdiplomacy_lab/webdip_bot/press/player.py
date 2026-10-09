@@ -67,9 +67,10 @@ class PressPlayer:
     def commit(self, policy):
         orders, report, _ = self.service.search(policy)
         self.api.orders(self.context, orders, ready="No")
-        self.policy, self.orders = policy, orders
+        self.policy, self.orders = report["effective_policy"], orders
+        self.journal.remember_policy(self.turn, self.service.b, [COUNTRY[p] for p in report["trusted_powers"]])
         self.trace["press_commits"] += 1
-        self.journal.log(event="press_commit", turn=self.turn, press_policy=policy, orders=report["orders"],
+        self.journal.log(event="press_commit", turn=self.turn, press_policy=self.policy, orders=report["orders"],
                          expected_centres=report["expected_centres"])
         return report
 
@@ -129,10 +130,11 @@ class PressPlayer:
         game_year = phase_label(self.turn)
         sent = [m for m in self.journal.messages if m["from"] == self.country and m["turn"] == self.turn]
         parts = [
+            self.journal.liar_banner(),
             f"# You play {POWER[self.country]}. {game_year} movement phase. Wake: {kind}. "
             f"About {int(deadline - time.time())} s left before orders lock.",
             "## Board", self.service.notation.brief(self.country),
-            "## Referee facts (checked by code; not editable)", self.journal.facts(),
+            "## Referee ledger (order checks; recorded promises may be wrong)", self.journal.facts(),
             "## Orders currently saved for you",
             ", ".join(self.service.notation.render(o) for o in self.orders) if self.orders else "(none)",
             "Committed policy this phase: " + (str(self.policy) if self.policy else "none yet (Kissinger default)"),
@@ -143,7 +145,7 @@ class PressPlayer:
             "\n".join(Journal.render_message(m, self.country) for m in sent) or "(none)",
             "## Task", TASKS[kind],
         ]
-        return "\n\n".join(parts)
+        return "\n\n".join(p for p in parts if p)
 
     def wake(self, kind, deadline):
         seconds = min(config.PRESS_WAKE_SECONDS, deadline - time.time() - config.PRESS_FINAL_MARGIN_S - 5)
@@ -171,10 +173,24 @@ class PressPlayer:
                          cost_usd=round(sum(c["cost_usd"] for c in calls), 6), final=text[:500])
         self.wake_deadline = None
 
+    def observe_history(self, context):
+        """Read completed orders even when the last movement ended before our Ready call."""
+        ref = (context.get("files") or {}).get("history")
+        if self.service is None or not ref:
+            return
+        try:
+            history = self.api.file(ref)
+            self.journal.observe_betrayals(history, self.service.b.province,
+                                           self.service.notation.province_abbr, int(context["game"]["turn"]))
+            self.journal.verify(history, self.service.b.province)
+        except (OSError, ValueError, KeyError) as error:
+            self.journal.log(event="press_history_unavailable", error=str(error))
+
     def movement_phase(self, context):
         game = context["game"]
         self.context, self.turn = context, int(game["turn"])
         self.sent_this_phase = 0
+        self.journal.begin_phase()
         first_call = len(self.ledger)
         started = time.time()
         deadline = game.get("processTime") or (started + int(game.get("phaseMinutes") or 4) * 60)
@@ -183,17 +199,13 @@ class PressPlayer:
         self.state["variant"] = variant
         slots = context["orders"]["orders"]
         self.service = SearchService(variant, board, self.country, self.turn, slots, self.state, self.api,
-                                     context, self.seed)
+                                     context, self.seed, journal=self.journal)
+        self.observe_history(context)
         self.policy = None
         self.orders, report, trace = self.service.search(None)
         self.trace = trace
         self.api.orders(context, self.orders, ready="No")
-        history_ref = (context.get("files") or {}).get("history")
-        if history_ref:
-            try:
-                self.journal.verify(self.api.file(history_ref), self.service.b.province)
-            except (OSError, ValueError, KeyError):
-                pass
+        self.journal.remember_policy(self.turn, self.service.b, [])
         if self.agent is not None:
             self.poll_press(context)
             self.wake("open", deadline)
@@ -202,6 +214,9 @@ class PressPlayer:
                 time.sleep(3)
                 latest = self.api.context()
                 if (latest["game"]["turn"], latest["game"]["phase"]) != (game["turn"], game["phase"]):
+                    self.journal.log(event="press_liar_phase", turn=self.turn, phase="Diplomacy",
+                                     trace=self.journal.liar_trace)
+                    self.snapshot()
                     return  # phase ended early (every seat Ready)
                 self.poll_press(latest)
                 if self.unread and time.time() - last_wake >= config.PRESS_WAKE_GAP_S:
@@ -216,25 +231,35 @@ class PressPlayer:
         phase_cost = sum(c["cost_usd"] for c in self.ledger[first_call:])
         emit(self.policy_name, event="decision", turn=self.turn, phase="Diplomacy", country=self.country,
              units=len(slots), centers=self.service.b.centers[self.country],
-             compute_ms=round((time.time() - started) * 1000, 1), trace=dict(self.trace),
+             compute_ms=round((time.time() - started) * 1000, 1), trace={**self.trace, **self.journal.liar_trace},
              rejected=len(difference["missing"]), difference=difference if any(difference.values()) else None,
              press_policy=self.policy, llm_cost_usd=round(phase_cost, 6))
         self.snapshot()
 
     def snapshot(self):
         """Workspace and commitment record after each movement phase (the game can end without warning)."""
-        self.journal.log(event="workspace", turn=self.turn, plan=self.workspace.plan, notes=self.workspace.notes,
+        self.journal.log(event="workspace", turn=self.turn, liars=self.journal.liars,
+                         liar_trace=self.journal.liar_trace, plan=self.workspace.plan, notes=self.workspace.notes,
                          commitments=[{"by": POWER[c["by"]], "turn": c["turn"], "verdict": c["verdict"], "note": c["note"],
                                        "orders": [t for t, _ in c["orders"]], "dmz": [a for a, _ in c["dmz"]]}
                                       for c in self.journal.commitments])
 
     def other_phase(self, context):
+        self.journal.begin_phase()
+        self.observe_history(context)
+        self.journal.log(event="press_liar_phase", turn=int(context["game"]["turn"]),
+                         phase=context["game"]["phase"], trace=self.journal.liar_trace)
         from webdip_bot.bot import play_phase
         play_phase(self.api, context, self.seed, self.policy_name, SearchBot, self.state)
 
-    def finish(self):
+    def finish(self, context=None):
+        if context is not None:
+            self.journal.begin_phase()
+            self.observe_history(context)
+            self.journal.log(event="press_liar_phase", turn=int(context["game"]["turn"]),
+                             phase=context["game"]["phase"], trace=self.journal.liar_trace)
         total = sum(c["cost_usd"] for c in self.ledger)
-        self.journal.log(event="press_summary", llm_calls=len(self.ledger), cost_usd=round(total, 6),
+        self.journal.log(event="press_summary", liars=self.journal.liars, llm_calls=len(self.ledger), cost_usd=round(total, 6),
                          prompt_tokens=sum(c["prompt_tokens"] for c in self.ledger),
                          completion_tokens=sum(c["completion_tokens"] for c in self.ledger),
                          reasoning_tokens=sum(c["reasoning_tokens"] for c in self.ledger),
@@ -258,7 +283,7 @@ def main(policy_name):
             game = context["game"]
             phase = (game["turn"], game["phase"])
             if game["phase"] == "Finished":
-                player.finish()
+                player.finish(context)
                 emit(policy_name, event="finished")
                 return
             if game["phase"] != "Pre-game" and phase != previous and context.get("orders"):

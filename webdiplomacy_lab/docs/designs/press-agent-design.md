@@ -9,7 +9,8 @@ docs. Sections marked *not built* are still proposals.
 
 A full-press player for the `webDiplomacy` league. An LLM agent negotiates, keeps
 beliefs about each power, and sets strategy. SearchBot does the tactical work as a set
-of tools. The LLM decides *who to trust and what to aim for*. Search decides *which
+of tools. The LLM decides *who to trust and what to aim for*, within the harness's
+permanent distrust rules. Search decides *which
 orders achieve it*. The same image, with different souls and models, also fills the
 league's empty seats.
 
@@ -110,7 +111,7 @@ final answer or hits a limit. In each movement phase (config in `config.py`, `PR
 
 A wake ends `ok`, `time_limit` (`PRESS_WAKE_SECONDS`, 60 s), `request_limit`
 (`PRESS_REQUEST_LIMIT`, 8 model calls) or `error`. Anything already done stays: sent press
-stands and each `commit_orders` saves orders immediately. `PRESS_FINAL_MARGIN_S` (15 s)
+stands and each successful `commit_orders` saves orders immediately. `PRESS_FINAL_MARGIN_S` (15 s)
 before the deadline the last saved orders are marked Ready. Press that arrives between
 wakes is queued and shown at the next wake. Retreats and builds are played by
 SearchBot/DumbBot without a wake.
@@ -123,7 +124,7 @@ SearchBot/DumbBot without a wake.
 | Skills (`skills/<name>/SKILL.md`) | us | policy version | Procedures loaded on demand via `read_skill`: opening books per power, negotiation playbook (DMZs, support deals, anti-leader coalitions), stab checklist, endgame and draw-share play, reading search output. |
 | `game/plan.md` | LLM | one game | Objectives, alliance map, next-phase intentions, stab plans. |
 | `game/opponents/<POWER>.md` | LLM | one game | Natural-language model of each power: disposition toward us, trust, style, goals, promises. |
-| `GameJournal` (JSONL) | harness | one game | Facts the LLM cannot edit: every message, every commitment (recorded in structured form), adjudicated orders, and an automatic kept/broken verdict for each commitment. |
+| `GameJournal` (JSONL) | harness | one game | Harness-owned messages, claimed commitments and automatic kept/broken order comparisons (advisory), plus permanent marks backed by observed trusted attacks. |
 | Cross-game memory | later | forever | Notes on recurring league opponents. Out of scope for v1. |
 
 **The harness computes facts and the LLM interprets them.** Promise checks, SC
@@ -139,7 +140,7 @@ counts, and threat maps come from code. The LLM supplies judgment and language.
 | `evaluate(orders, policy?)` | Expected, worst and best projected centres and per-order success/dislodge rates of a written order set. | `PositionEvaluator`, native adjudicator |
 | `search(policy)` | Best orders under a policy, with the same statistics. Does not change saved orders. | `choose_movement` |
 | `assess_deal(power, their_orders, our_orders, our_forbidden?)` | Expected centres if both sides honour, if they betray, and if we betray. | two searches and one evaluation |
-| `commit_orders(policy)` | Adopt a policy: search and save the orders now (not Ready); re-committing replaces them. | `bot.py` save path |
+| `commit_orders(policy)` | Search and save now (not Ready); marked ally requests are refused and trust/expected orders enforced. | `press/player.py`, `press/search_service.py` |
 | `send_press(to, text)` | Message one power or ALL (max 8 per phase, 600 characters). | `game/sendmessage` |
 | `conversation(power)` | Recent private thread with one power. | journal |
 | `record_commitment(power, orders?, dmz?, note?)` | Record a promise made this phase (by them or ME) for the referee to check. | journal |
@@ -171,6 +172,59 @@ counts, and threat maps come from code. The LLM supplies judgment and language.
 - *Not built:* a `lookahead` tool (multi-phase rollouts lost in gunboat; revisit with
   measurements).
 
+## Trusted attacks and permanent marks (built)
+
+
+
+The journal permanently marks a power after one issued Move or Support move into
+our unit provinces or owned supply centres if our last successfully saved policy
+for that movement phase treated it as **ally OR effective trust >= 0.5**. The snapshot
+uses that phase's board and resolved trust (including the 0.7 default for specified
+stances/expected orders). Omitted powers without those fields are not trusted.
+Re-commits replace the snapshot only after the save returns successfully. Failed
+attacks count; support of our own moves does not. This is an operational betrayal
+rule: an agreed bounce can qualify, even without a broken promise.
+
+`Journal` keeps the first evidence permanently and checks each completed movement
+once. History is read before movement wakes, in retreats/builds, and at game end
+when the API supplies history. Missing history/snapshots produce no guessed mark;
+read errors are logged and later observations can retry. An early phase end does
+not lose the saved snapshot. A 404 finish cannot fetch final evidence. Each briefing
+starts with `MARKED LIAR: POWER (evidence: ...)`; notes and messages cannot erase it.
+
+`SearchService.resolve` enforces the mark for every press search operation, including
+`assess_deal`'s hypothetical policies. Requested ally stance raises `ERROR` before
+saving orders. Otherwise `PRESS_LIAR_MAX_TRUST` (default **0.1**) caps explicit and
+implicit trust, and marked powers' expected orders are discarded. Unrelated policy
+fields remain intact. A plain no-policy floor creates no cooperative assumptions
+and does not erase marks. Search/evaluate reports expose `effective_policy`; search
+also exposes `trusted_powers`. Successful commits save/log the effective policy,
+while changed policies emit `press_liar_policy` with requested and effective values.
+Prediction keeps its existing result format; any clamp is still logged.
+
+Recorded commitment checks remain advisory. The briefing labels broken entries
+**unverified breach claims (may be recording errors)** and gives per-power counts
+across the full ledger; duplicate records count separately. Recent individual
+kept/broken/pending entries remain visible. The comparison checks issued orders,
+not tactical success or whether the other power actually promised them. Ledger
+verdicts never trigger permanent marks. There is no structured-receipt protocol or
+new trust-learning rule for unmarked powers.
+
+Phase counters reset before observing history:
+
+- `press_liar_marked`: newly marked powers this phase.
+- `press_liar_count`: total marked powers in the game, carried across phases.
+- `press_liar_clamped`: processed policies whose trust/expected orders changed;
+  count once per policy, not per field. An `assess_deal` can process several policies.
+- `press_liar_ally_refused`: policies rejected for requesting a marked ally;
+  rejected policies do not also count as clamped.
+
+Movement `decision.trace` includes these counters. Early-ended movements and
+retreat/build/final observations emit `press_liar_phase` with the same counters; a mark discovered in a retreat counts
+there, not again at the next movement. `press_liar_marked` journal events carry the
+power, source/observation turns and actual order/target. Workspace and summary logs
+retain the permanent evidence. The shared gunboat search modules are unchanged.
+
 ## Logging (built)
 
 Every seat prints one JSON object per line to stdout (the seat log: local
@@ -184,7 +238,7 @@ Every seat prints one JSON object per line to stdout (the seat log: local
 | `llm_call` | status, tokens (prompt, completion, reasoning, cached), `usage.cost`, sidecar spend header, generation id, and the full reply (text, tool calls, reasoning if returned) |
 | `tool_call` | tool, arguments, full result, seconds |
 | `press_in` / `press_out` | message id, sender/recipient, full text |
-| `commitment` / `commitment_verdict` | recorded promises and the referee's kept/broken verdict |
+| `commitment` / `commitment_verdict` | claimed promises and kept/broken order comparisons; advisory only |
 | `press_commit` | committed policy, resulting orders, expected centres |
 | `decision` | per phase: orders diff (`rejected`), search trace counters, policy, LLM cost |
 | `workspace` | after every movement phase: plan.md, notes per power, all commitments |

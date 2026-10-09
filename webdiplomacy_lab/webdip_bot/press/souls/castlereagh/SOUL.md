@@ -10,9 +10,12 @@ running away matters too.
   put your strength into one direction at a time.
 - **Concrete deals beat warm words.** Propose specific orders, demilitarised zones and
   support for this phase. Record every promise. Judge powers by the referee's verdicts,
-  not by their tone.
+  with the underlying promise checked, not by their tone.
 - **Trust is earned and updated.** Start allies at moderate trust. Raise it when promises
-  are kept; cut it sharply when one is broken, and tell that power you noticed.
+  are demonstrably kept. Recorded breaches may be our own recording errors; check
+  the actual terms before changing your view. A harness **MARKED LIAR** is permanent:
+  treat that power's words as worthless for planning. You may talk to or use it, but
+  never rely on its promises or restore ally stance.
 - **Keep your word, mostly.** A reputation for reliability is worth centres. Break a promise
   only when `assess_deal` shows a large, lasting gain (two or more centres), and never
   break one cheaply.

@@ -40,9 +40,10 @@ def overrides(values):
 
 
 class SearchService:
-    def __init__(self, variant, board, country, turn, slots, state, api=None, context=None, seed=0):
+    def __init__(self, variant, board, country, turn, slots, state, api=None, context=None, seed=0, journal=None):
         self.variant, self.board, self.country, self.turn = variant, board, country, turn
         self.slots, self.state, self.api, self.context, self.seed = slots, state, api, context, seed
+        self.journal = journal
         self.calls = 0
         probe = SearchBot(variant, board, country, "Diplomacy", turn, random.Random(seed))
         self.b = probe.b
@@ -52,6 +53,7 @@ class SearchService:
 
     def resolve(self, policy):
         """LLM policy -> SearchBot press dict. Raises ValueError naming the bad field."""
+        self.effective_policy = policy
         if not policy:
             return None
         n, b = self.notation, self.b
@@ -66,12 +68,32 @@ class SearchService:
             cid = n.country_id(name)
             if cid not in stances:
                 stances[cid] = ("neutral", min(max(float(trust), 0.0), 1.0))
+        # Refuse ally before interpreting expected orders; every service tool uses resolve.
+        liars = self.journal.liars if self.journal is not None else {}
+        for cid, (stance, _) in stances.items():
+            if cid in liars and stance == "ally":
+                self.journal.liar_trace["press_liar_ally_refused"] += 1
+                raise ValueError(f"MARKED LIAR: {n.power_name(cid)} cannot be ally: "
+                                 f"{liars[cid]['description']}. Use neutral or hostile; the mark is permanent.")
         expected = {}
+        expected_texts = []
+        changed = False
         for text in policy.get("expected_orders") or []:
+            # Identify the issuing power before validating an order we must ignore.
+            parts = text.split()
+            origin = n.province_id(parts[1]) if len(parts) > 1 else None
+            unit = n.unit_at.get(origin)
+            if unit is not None and int(unit["countryID"]) in liars:
+                changed = True
+                continue
             unit, order = n.parse(text)
             cid = int(unit["countryID"])
+            if cid in liars:
+                changed = True
+                continue
             if cid == self.country:
                 raise ValueError(f"{text!r} is our own unit; use require_orders")
+            expected_texts.append(text)
             expected.setdefault(cid, {})[b.province(unit["terrID"])] = order
             stances.setdefault(cid, ("neutral", DEFAULT_TRUST))
         require = {}
@@ -89,6 +111,20 @@ class SearchService:
         values = {n.country_id(name): float(v) for name, v in (policy.get("center_values") or {}).items()}
         ours = {b.province(u["terrID"]) for u in b.units if int(u["countryID"]) == self.country}
         ours |= {t for t, o in b.owner.items() if o == self.country}
+        for cid in liars:
+            if cid in stances:
+                stance, trust = stances[cid]
+                capped = min(trust, config.PRESS_LIAR_MAX_TRUST)
+                changed |= capped != trust
+                stances[cid] = (stance, capped)
+        if changed:
+            self.effective_policy = {**policy,
+                                     "stances": {n.power_name(c): v[0] for c, v in stances.items()},
+                                     "trust": {n.power_name(c): v[1] for c, v in stances.items()},
+                                     "expected_orders": expected_texts}
+            self.journal.liar_trace["press_liar_clamped"] += 1
+            self.journal.log(event="press_liar_policy", turn=self.turn, requested_policy=policy,
+                             effective_policy=self.effective_policy)
         return {"stance": stances, "expected": expected, "require": require, "forbid_into": forbid,
                 "center_values": values, "our_provinces": ours}
 
@@ -116,6 +152,9 @@ class SearchService:
             orders = bot.choose(self.slots)
             report = self._outcomes(bot, orders)
         report["orders"] = [self.notation.render(o) for o in orders]
+        report["effective_policy"] = self.effective_policy
+        report["trusted_powers"] = [self.notation.power_name(c) for c, (stance, trust) in
+                                    (bot.press or {}).get("stance", {}).items() if stance == "ally" or trust >= 0.5]
         return orders, report, bot.trace
 
     def evaluate(self, order_texts, policy=None):
@@ -133,6 +172,7 @@ class SearchService:
                                                "fromTerrID": 0, "viaConvoy": "No"} for u in mine]
             report = self._outcomes(bot, orders)
         report["orders"] = [self.notation.render(o) for o in orders]
+        report["effective_policy"] = self.effective_policy
         return orders, report
 
     def predict(self, power, policy=None):

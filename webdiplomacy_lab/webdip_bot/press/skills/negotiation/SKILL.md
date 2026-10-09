@@ -16,5 +16,11 @@ description: How to make, test and record deals (DMZs, supports, spheres of infl
 4. **When they agree, record it.** `record_commitment` for their side and for yours
    (`power="ME"`). Then `commit_orders` with: stance ally, their promised orders in
    `expected_orders`, your promised orders in `require_orders`, the DMZ in `forbid_moves_into`.
-5. **Follow up on verdicts.** If a promise was broken, lower trust in your note on that
-   power, set its stance to neutral or hostile, and say so briefly. If kept, raise trust.
+5. **Check verdicts against the actual promise.** Broken ledger entries are unverified
+   breach claims: the recorded party, orders or season may be wrong. They do not
+   create permanent marks. Raise trust only for demonstrated compliance, not reassurance.
+6. **Never re-trust a marked liar.** The harness permanently marks a trusted power's
+   issued attack on our units/centres, even if it fails. Its words are worthless for
+   planning. You may still talk to or use it, but never rely on its promises. Do not
+   request ally stance or include its expected orders; use neutral or hostile. The
+   normal ally/deal steps above apply only to unmarked powers.
