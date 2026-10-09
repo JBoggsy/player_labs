@@ -121,9 +121,8 @@ def collect_trace(rows):
             add(turn, {"e": e, "to": r.get("to"), "text": r.get("text")})
         elif e == "press_in":
             add(turn, {"e": e, "frm": r.get("frm"), "text": r.get("text")})
-        elif e in ("commitment", "commitment_verdict"):
-            add(turn, {"e": e, "by": r.get("by"), "orders": r.get("orders"), "dmz": r.get("dmz"),
-                       "note": r.get("note"), "verdict": r.get("verdict")})
+        elif e in ("claim", "claim_check", "claim_resolved", "relationship"):
+            add(turn, {"e": e, **{k: v for k, v in r.items() if k not in ("policy", "t", "event")}})
         elif e == "press_commit":
             add(turn, {"e": e, "policy": r.get("press_policy"), "orders": r.get("orders"),
                        "expected": r.get("expected_centres")})
@@ -131,7 +130,7 @@ def collect_trace(rows):
             add(turn, {"e": e, "rejected": r.get("rejected"), "policy": r.get("press_policy"),
                        "cost": r.get("llm_cost_usd"), "trace": r.get("trace")})
         elif e == "workspace":
-            add(turn, {"e": e, "plan": r.get("plan"), "notes": r.get("notes"), "commitments": r.get("commitments")})
+            add(turn, {"e": e, "plan": r.get("plan"), "profiles": r.get("profiles")})
     return by_turn
 
 
@@ -512,8 +511,8 @@ function short(v,n){const t=typeof v==='string'?v:JSON.stringify(v);return t&&t.
 function renderEvents(box,events,turnKind){
   let wakeBox=null;const target=()=>wakeBox||box;
   for(const ev of events){
-    if(turnKind==='orders'&&['decision','workspace','commitment_verdict'].includes(ev.e))continue;
-    if(turnKind==='resolution'&&!['decision','workspace','commitment_verdict'].includes(ev.e))continue;
+    if(turnKind==='orders'&&['decision','workspace','claim_check'].includes(ev.e))continue;
+    if(turnKind==='resolution'&&!['decision','workspace','claim_check'].includes(ev.e))continue;
     if(ev.e==='wake_start'){wakeBox=el('section','wake');const h=el('div','wake-head');
       h.append(el('b',null,ev.kind+' wake'),el('span','meta',`${ev.wake} · up to ${ev.allowed}s · ${ev.unread} unread`));wakeBox.append(h);box.append(wakeBox);continue}
     if(ev.e==='wake'){const ok=ev.status==='ok';const line=el('div','meta');
@@ -533,15 +532,17 @@ function renderEvents(box,events,turnKind){
       target().append(d);continue}
     if(ev.e==='press_out'||ev.e==='press_in'){const b=el('div','ev ev-press');
       b.append(el('div','who',ev.e==='press_out'?`→ to ${ev.to}`:`← from ${ev.frm}`),document.createTextNode(ev.text||''));target().append(b);continue}
-    if(ev.e==='commitment'){target().append(el('div','ev',`Commitment recorded: ${ev.by} — ${(ev.orders||[]).concat((ev.dmz||[]).map(d=>'no entry into '+d)).join('; ')}${ev.note?' ('+ev.note+')':''}`));continue}
-    if(ev.e==='commitment_verdict'){const v=el('div','ev');v.append(el('b',null,ev.by+': '),el('span',ev.verdict==='kept'?'status-ok':'status-bad',ev.verdict));box.append(v);continue}
+    if(ev.e==='claim'){target().append(el('div','ev',`Claim ${ev.id} recorded (${ev.power}, by ${ev.by}, ${ev.kind}, due ${ev.due}): ${ev.text}${(ev.orders||[]).length||(ev.dmz||[]).length?' ['+(ev.orders||[]).concat((ev.dmz||[]).map(d=>'no entry into '+d)).join('; ')+']':''}`));continue}
+    if(ev.e==='claim_check'){const v=el('div','ev');v.append(el('b',null,`${ev.power} ${ev.id} check: `),document.createTextNode(ev.check));box.append(v);continue}
+    if(ev.e==='claim_resolved'){const v=el('div','ev');v.append(el('b',null,`${ev.power} ${ev.id}: `),el('span',['kept','true'].includes(ev.outcome)?'status-ok':'status-bad',ev.outcome),document.createTextNode(ev.note?' — '+ev.note:''));target().append(v);continue}
+    if(ev.e==='relationship'){target().append(el('div','ev',`Relationship ${ev.power}: allied ${ev.allied}, trust ${ev.trust} — ${ev.reason}`));continue}
     if(ev.e==='press_commit'){const c=el('div','ev');c.append(el('b',null,`Committed (expected ${ev.expected} centres): `),document.createTextNode((ev.orders||[]).join(', ')));
       c.append(details('Policy',JSON.stringify(ev.policy,null,1)));target().append(c);continue}
     if(ev.e==='wake_error'){target().append(details('Wake error',ev.where||''));continue}
     if(ev.e==='decision'){box.append(el('h3',null,'Orders played'));
       box.append(el('div','meta',`${ev.rejected} rejected · phase LLM cost ${money(ev.cost)}`),details('Final policy',JSON.stringify(ev.policy,null,1)),details('Search trace counters',JSON.stringify(ev.trace,null,1)));continue}
     if(ev.e==='workspace'){box.append(el('h3',null,'Plan after this phase'),el('pre',null,ev.plan||''));
-      for(const [p,t] of Object.entries(ev.notes||{}))box.append(details('Notes on '+p,t));continue}
+      for(const [p,t] of Object.entries(ev.profiles||{}))box.append(details(`Profile: ${p} (${t.allied?'allied':'not allied'}, trust ${t.trust})`,JSON.stringify(t,null,1)));continue}
   }
 }
 function renderTrace(slide){

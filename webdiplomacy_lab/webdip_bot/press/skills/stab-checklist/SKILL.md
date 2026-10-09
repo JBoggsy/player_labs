@@ -11,5 +11,5 @@ Break an agreement only if every answer is yes:
 3. You do not need this ally against a stronger threat in the next two years.
 4. No other power will treat the stab as a reason to gang up on you.
 
-If you stab, commit fully: set the victim's stance to hostile, raise `center_values` for
+If you stab, commit fully: clear `allied` for the victim (`set_relationship`), raise `center_values` for
 their centres, and stop promising them anything. Do not announce the stab in advance.

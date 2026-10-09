@@ -15,8 +15,10 @@ claims. This is a current working document, not a session log.
   orders vs the floor's expected centres, and the v8/rotation A/Bs.
 - **We re-trust powers that betrayed us.** In 100 wave-1 games, after a first breach or trusted
   attack we returned to trusting the same power 94 times in 46 relationships (Talleyrand: 62 of 64).
-  The liar on gpt-6-luna was the best seat in both fields. Hypothesis under test: permanent liar
-  marks on an observed trusted attack (v8). Model vs soul is under test in the rotation arms.
+  The liar on gpt-6-luna was the best seat in both fields. Permanent liar marks on an observed
+  trusted attack (v8) scored 0.078 against v7b's 0.158 (n=16 each): a blunt penalty looks harmful.
+  v9 tests explicit opponent profiles (allied/trust with reasons, resolved claims, the aggression
+  record, and a skill that forbids raising trust on words alone).
 - **Recorded promise verdicts are unreliable.** 10 of 30 sampled "broken" verdicts were our own
   recording errors (reversed DMZs, invented holds, wrong season); only 10 were clean. Do not drive
   irreversible decisions from them; prefer observed orders against our units and centres.

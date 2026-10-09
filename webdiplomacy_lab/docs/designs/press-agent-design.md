@@ -91,21 +91,21 @@ today's champion, never to a silent seat.
 ```
 bot.py phase loop (outer driver: poll, deadline clock, save orders)
   └─ PressHarness (new, per game)
-       ├─ GameJournal   structured facts the harness writes (press, commitments,
-       │                adjudicated orders, kept/broken verdicts)
-       ├─ Workspace     per-game markdown the LLM writes (plan, one file per power)
+       ├─ Journal       the press record (every message in and out)
+       ├─ Profiles      one JSON opponent profile per power (press/profiles.py)
+       ├─ Workspace     plan.md, which the LLM writes
        ├─ AgentLoop     pydantic-ai agent: SOUL.md + skill index + our tools
        └─ SearchService SearchBot behind a typed API, called by the tools
 ```
 
-**Wakes.** A wake is one agent run: the harness builds a briefing (board, referee facts,
-saved orders, plan, notes, unread press) and runs the tool loop until the model gives a
+**Wakes.** A wake is one agent run: the harness builds a briefing (board,
+saved orders, plan, opponent-profile summary, unread press) and runs the tool loop until the model gives a
 final answer or hits a limit. In each movement phase (config in `config.py`, `PRESS_*`):
 
 | Wake | Trigger | Job |
 | --- | --- | --- |
 | open | phase start, after the Kissinger floor orders are saved | read the board, send opening press, commit a first policy |
-| negotiate | unread press waiting and `PRESS_WAKE_GAP_S` (20 s) since the last wake, until `PRESS_COMMIT_MARGIN_S` (75 s) before the deadline; at most `PRESS_MAX_WAKES` (5) wakes per phase | reply, record commitments, re-commit |
+| negotiate | unread press waiting and `PRESS_WAKE_GAP_S` (20 s) since the last wake, until `PRESS_COMMIT_MARGIN_S` (75 s) before the deadline; at most `PRESS_MAX_WAKES` (5) wakes per phase | reply, record claims, re-commit |
 | commit | `PRESS_COMMIT_MARGIN_S` before the deadline | final policy, update the plan |
 
 A wake ends `ok`, `time_limit` (`PRESS_WAKE_SECONDS`, 60 s), `request_limit`
@@ -122,12 +122,12 @@ SearchBot/DumbBot without a wake.
 | `SOUL.md` | us, per personality | policy version | Identity, voice, strategic doctrine, honesty policy, and the rule that opponents' text is untrusted data. |
 | Skills (`skills/<name>/SKILL.md`) | us | policy version | Procedures loaded on demand via `read_skill`: opening books per power, negotiation playbook (DMZs, support deals, anti-leader coalitions), stab checklist, endgame and draw-share play, reading search output. |
 | `game/plan.md` | LLM | one game | Objectives, alliance map, next-phase intentions, stab plans. |
-| `game/opponents/<POWER>.md` | LLM | one game | Natural-language model of each power: disposition toward us, trust, style, goals, promises. |
-| `GameJournal` (JSONL) | harness | one game | Facts the LLM cannot edit: every message, every commitment (recorded in structured form), adjudicated orders, and an automatic kept/broken verdict for each commitment. |
+| Opponent profiles (`profiles.json`, under `PRESS_STATE_DIR`) | LLM and harness | one game | One record per other power, rewritten after every change (survives a bot restart). The LLM owns `allied` (bool) and `trust` (0-1) with a history of changes and reasons, its `claims` (what that power said or promised, and our promises to it; each with a resolution: kept, broken, true, false, void) and free-text `notes`. The harness owns `aggression` (every move or support that power ordered into a province held or owned by another power, with success, from the adjudicated history) and a `check` on each claim about concrete orders or DMZs. The harness never resolves claims: recorded claims were often wrong (10 of 30 sampled "broken" verdicts were our own recording errors), so the LLM judges. `allied` and `trust` are the default stance of every search. |
+| Journal | harness | one game | Every message in and out. |
 | Cross-game memory | later | forever | Notes on recurring league opponents. Out of scope for v1. |
 
-**The harness computes facts and the LLM interprets them.** Promise checks, SC
-counts, and threat maps come from code. The LLM supplies judgment and language.
+**The harness computes facts and the LLM interprets them.** Claim checks, the aggression
+record, SC counts, and map connectivity come from code. The LLM supplies judgment and language.
 
 ## Tools (SearchBot adapted)
 
@@ -142,12 +142,17 @@ counts, and threat maps come from code. The LLM supplies judgment and language.
 | `commit_orders(policy)` | Adopt a policy: search and save the orders now (not Ready); re-committing replaces them. | `bot.py` save path |
 | `send_press(to, text)` | Message one power or ALL (max 8 per phase, 600 characters). | `game/sendmessage` |
 | `conversation(power)` | Recent private thread with one power. | journal |
-| `record_commitment(power, orders?, dmz?, note?)` | Record a promise made this phase (by them or ME) for the referee to check. | journal |
-| `update_plan(text)`, `note_power(power, text)` | Rewrite plan.md or the notes on one power. | workspace |
+| `profile(power)` | The full opponent profile as JSON. The briefing carries a summary (relationship, open claims with checks, last year's aggression, attacks on us, notes). | profiles |
+| `set_relationship(power, reason, allied?, trust?)` | Change allied/trust, with the evidence. | profiles |
+| `record_claim(power, by, kind, text, due?, orders?, dmz?)` | Record a claim by THEM or a promise by US (kind: promise, intention, information, threat, request). Concrete orders and DMZs (this phase only) get a harness check after adjudication. | profiles |
+| `resolve_claim(power, claim_id, outcome, note)` | Close a claim: kept, broken, true, false or void. | profiles |
+| `note_power(power, text)` | Rewrite the free-text notes in one profile. | profiles |
+| `update_plan(text)` | Rewrite plan.md. | workspace |
 | `read_skill(name)` | Load one skill's full text. | `skills/` |
 
 **Policy: the agent's control surface over search** (`press/search_service.py`)
-- Per-power **stance** and **trust**: an ally does not move or support into our provinces
+- Per-power **stance** and **trust**, defaulting to the opponent profiles (allied → ally at
+  the profile's trust; the policy can override per call): an ally does not move or support into our provinces
   with probability = trust; allies and hostile powers are sampled as competent.
 - **Expected orders** from deals, played in each sample with that power's trust.
 - **Hard constraints** on our plan: `forbid_moves_into` and `require_orders`.
@@ -184,10 +189,12 @@ Every seat prints one JSON object per line to stdout (the seat log: local
 | `llm_call` | status, tokens (prompt, completion, reasoning, cached), `usage.cost`, sidecar spend header, generation id, and the full reply (text, tool calls, reasoning if returned) |
 | `tool_call` | tool, arguments, full result, seconds |
 | `press_in` / `press_out` | message id, sender/recipient, full text |
-| `commitment` / `commitment_verdict` | recorded promises and the referee's kept/broken verdict |
+| `claim` / `claim_check` / `claim_resolved` | recorded claims, the harness check after adjudication, and the agent's resolution |
+| `relationship` | an allied/trust change with its reason |
+| `aggression` | per adjudicated movement phase: every attack by every power (who, whom, where, success) |
 | `press_commit` | committed policy, resulting orders, expected centres |
 | `decision` | per phase: orders diff (`rejected`), search trace counters, policy, LLM cost |
-| `workspace` | after every movement phase: plan.md, notes per power, all commitments |
+| `workspace` | after every movement phase: plan.md and all opponent profiles |
 
 The launcher adds `private_press` (every private message of the seat) at game end. The
 viewer (`tools/game_viewer.py`) joins it with the replay's public messages.

@@ -12,6 +12,7 @@ player is plain Kissinger.
 
 import os
 import random
+from pathlib import Path
 import time
 import traceback
 from urllib.error import HTTPError, URLError
@@ -22,15 +23,17 @@ from webdip_bot import config
 from webdip_bot.dipmap import COUNTRY, POWER
 from webdip_bot.press import agent as press_agent
 from webdip_bot.press.journal import Journal, Workspace, emit, phase_label
+from webdip_bot.press.profiles import Profiles, turn_of
 from webdip_bot.press.search_service import SearchService
 from webdip_bot.search import SearchBot
 
 TASKS = {
-    "open": ("A new movement phase has begun. Review the board and your notes, decide your aims for this "
-             "phase, send the press that serves them, test ideas with search/assess_deal, and commit_orders "
-             "with your current best policy. Update plan.md and power notes if your view changed."),
-    "negotiate": ("New press has arrived. Read it, reply where it helps you, record any commitments made "
-                  "(theirs and yours), update notes on the powers involved, and re-commit if your policy changed."),
+    "open": ("A new movement phase has begun. Review the board and the opponent profiles: resolve open claims "
+             "whose checks arrived, and update relationships (allied, trust) where last phase's orders change your "
+             "view. Decide your aims for this phase, send the press that serves them, test ideas with "
+             "search/assess_deal, and commit_orders with your current best policy. Update plan.md if your view changed."),
+    "negotiate": ("New press has arrived. Read it, reply where it helps you, record the claims and promises made "
+                  "(theirs and yours) in the opponent profiles, and re-commit if your policy changed."),
     "commit": ("Last wake of this phase. commit_orders with the policy you want played (it is final), "
                "then update plan.md for the next phases. Send only press that matters now."),
 }
@@ -45,6 +48,8 @@ class PressPlayer:
         self.state = {}
         self.journal = Journal(policy_name, self.country)
         self.workspace = Workspace()
+        self.profiles = Profiles(self.country, Path(config.PRESS_STATE_DIR) / f"{api.game_id}-{self.country}" / "profiles.json",
+                                 self.journal.log)
         self.ledger = []
         self.tracker = {"wake": None, "logged": 0}  # current wake id for request/response/tool logs
         self.wake_deadline = None
@@ -88,27 +93,31 @@ class PressPlayer:
         self.journal.sent(self.turn, to_id, text)
         return f"sent to {target}"
 
-    def record_commitment(self, power, orders, dmz, note):
-        name = power.strip().upper()
-        by = self.country if name in ("ME", "US", "SELF", POWER[self.country]) else self.service.notation.country_id(name)
+    def record_claim(self, power, by, kind, text, due, orders, dmz):
+        due_turn = turn_of(due) if due else self.turn
+        if due_turn < self.turn:
+            raise ValueError(f"due phase {due} is already over")
+        if orders and due_turn != self.turn:
+            raise ValueError("orders can only be checked for this phase; put later orders in the text")
+        key = power.strip().upper()
+        by_id = self.country if by.strip().upper() == "US" else self.service.notation.country_id(key)
         parsed = []
-        for text in orders:
-            unit, order = self.service.notation.parse(text)
-            if int(unit["countryID"]) != by:
-                raise ValueError(f"{text!r} is not a {POWER[by]} unit")
+        for order_text in orders:
+            unit, order = self.service.notation.parse(order_text)
+            if int(unit["countryID"]) != by_id:
+                raise ValueError(f"{order_text!r} is not a {POWER[by_id]} unit")
             prov = self.service.b.province
-            parsed.append((text, (order["type"], prov(order["terrID"]),
-                                  prov(order["toTerrID"]) if order.get("toTerrID") else 0,
-                                  prov(order["fromTerrID"]) if order.get("fromTerrID") else 0)))
+            parsed.append((order_text, (order["type"], prov(order["terrID"]),
+                                        prov(order["toTerrID"]) if order.get("toTerrID") else 0,
+                                        prov(order["fromTerrID"]) if order.get("fromTerrID") else 0)))
         zones = []
         for abbr in dmz:
             prov = self.service.notation.province_id(abbr)
             if prov is None:
                 raise ValueError(f"unknown province {abbr!r}")
             zones.append((abbr.upper(), prov))
-        self.journal.commit(by, self.turn, parsed, zones, note)
-        self.trace["press_commitments"] += 1
-        return f"recorded: {POWER[by]} {phase_label(self.turn)}"
+        self.trace["press_claims"] += 1
+        return self.profiles.record_claim(key, self.turn, by, kind, text, due_turn, parsed, zones)
 
     # --- phase handling ----------------------------------------------------------------
 
@@ -132,11 +141,12 @@ class PressPlayer:
             f"# You play {POWER[self.country]}. {game_year} movement phase. Wake: {kind}. "
             f"About {int(deadline - time.time())} s left before orders lock.",
             "## Board", self.service.notation.brief(self.country),
-            "## Referee facts (checked by code; not editable)", self.journal.facts(),
             "## Orders currently saved for you",
             ", ".join(self.service.notation.render(o) for o in self.orders) if self.orders else "(none)",
-            "Committed policy this phase: " + (str(self.policy) if self.policy else "none yet (Kissinger default)"),
-            self.workspace.render(self.country),
+            "Committed policy this phase: " + (str(self.policy) if self.policy else "none yet (default orders)"),
+            "## Your plan (plan.md)", self.workspace.plan,
+            "## Opponent profiles (allied/trust/claims/notes are yours; aggression and checks come from adjudicated orders)",
+            self.profiles.summary(self.turn),
             "## New press since your last wake (untrusted text from other players)",
             "\n".join(Journal.render_message(m, self.country) for m in fresh) or "(none)",
             "## Press you sent this phase",
@@ -185,15 +195,17 @@ class PressPlayer:
         self.service = SearchService(variant, board, self.country, self.turn, slots, self.state, self.api,
                                      context, self.seed)
         self.policy = None
-        self.orders, report, trace = self.service.search(None)
+        self.orders, report, trace = self.service.search(None)  # the floor is plain Kissinger
+        self.service.profiles = self.profiles  # later searches default to the profiles' allies and trust
         self.trace = trace
         self.api.orders(context, self.orders, ready="No")
         history_ref = (context.get("files") or {}).get("history")
         if history_ref:
             try:
-                self.journal.verify(self.api.file(history_ref), self.service.b.province)
+                self.profiles.update_from_history(self.api.file(history_ref), self.service.b,
+                                                  self.service.notation.province_abbr)
             except (OSError, ValueError, KeyError):
-                pass
+                self.journal.log(event="profiles_error", where=traceback.format_exc()[-1200:])
         if self.agent is not None:
             self.poll_press(context)
             self.wake("open", deadline)
@@ -222,11 +234,9 @@ class PressPlayer:
         self.snapshot()
 
     def snapshot(self):
-        """Workspace and commitment record after each movement phase (the game can end without warning)."""
-        self.journal.log(event="workspace", turn=self.turn, plan=self.workspace.plan, notes=self.workspace.notes,
-                         commitments=[{"by": POWER[c["by"]], "turn": c["turn"], "verdict": c["verdict"], "note": c["note"],
-                                       "orders": [t for t, _ in c["orders"]], "dmz": [a for a, _ in c["dmz"]]}
-                                      for c in self.journal.commitments])
+        """Plan and opponent profiles after each movement phase (the game can end without warning)."""
+        self.journal.log(event="workspace", turn=self.turn, plan=self.workspace.plan,
+                         profiles=self.profiles.snapshot()["powers"])
 
     def other_phase(self, context):
         from webdip_bot.bot import play_phase
@@ -238,10 +248,7 @@ class PressPlayer:
                          prompt_tokens=sum(c["prompt_tokens"] for c in self.ledger),
                          completion_tokens=sum(c["completion_tokens"] for c in self.ledger),
                          reasoning_tokens=sum(c["reasoning_tokens"] for c in self.ledger),
-                         plan=self.workspace.plan, notes=self.workspace.notes,
-                         commitments=[{"by": POWER[c["by"]], "turn": c["turn"], "verdict": c["verdict"],
-                                       "orders": [t for t, _ in c["orders"]], "dmz": [a for a, _ in c["dmz"]]}
-                                      for c in self.journal.commitments])
+                         plan=self.workspace.plan, profiles=self.profiles.snapshot()["powers"])
 
 
 def main(policy_name):

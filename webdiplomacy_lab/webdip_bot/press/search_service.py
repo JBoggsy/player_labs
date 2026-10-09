@@ -3,16 +3,17 @@
 A *policy* is what the LLM controls (all fields optional, powers by name, orders and
 provinces in standard notation):
 
-    {"stances": {"AUSTRIA": "ally" | "neutral" | "hostile"},
-     "trust": {"AUSTRIA": 0.8},                 # P(an ally/promiser keeps its word), default 0.7
+    {"stances": {"AUSTRIA": "ally" | "neutral" | "hostile"},  # overrides the opponent profile
+     "trust": {"AUSTRIA": 0.8},                 # P(an ally/promiser keeps its word); overrides the profile
      "expected_orders": ["A BUD - RUM"],        # orders other powers promised; sampled with that power's trust
      "forbid_moves_into": ["GAL"],              # provinces our units must not move or support into
      "require_orders": ["A VIE S A BUD - RUM"], # orders our units must play
      "center_values": {"TURKEY": 0.5},          # extra centre value for taking that power's centres (negative = reluctance)
      "risk": 0.0}                               # 0 = average over opponent samples, 1 = worst case
 
-`resolve` turns it into SearchBot's `press` dict. With no policy the search is plain
-Kissinger. Each call builds a fresh SearchBot with its own seeded RNG; opponent beliefs
+`resolve` turns it into SearchBot's `press` dict. Stances and trust default to the opponent
+profiles (`press/profiles.py`): a power marked allied is an ally at its profile trust. With no
+policy and no allies the search is plain Kissinger. Each call builds a fresh SearchBot with its own seeded RNG; opponent beliefs
 are shared through the game `state`.
 """
 
@@ -40,8 +41,9 @@ def overrides(values):
 
 
 class SearchService:
-    def __init__(self, variant, board, country, turn, slots, state, api=None, context=None, seed=0):
+    def __init__(self, variant, board, country, turn, slots, state, api=None, context=None, seed=0, profiles=None):
         self.variant, self.board, self.country, self.turn = variant, board, country, turn
+        self.profiles = profiles
         self.slots, self.state, self.api, self.context, self.seed = slots, state, api, context, seed
         self.calls = 0
         probe = SearchBot(variant, board, country, "Diplomacy", turn, random.Random(seed))
@@ -52,20 +54,29 @@ class SearchService:
 
     def resolve(self, policy):
         """LLM policy -> SearchBot press dict. Raises ValueError naming the bad field."""
-        if not policy:
+        profile = self.profiles.stances() if self.profiles else {}
+        allies = {cid: st for cid, st in profile.items() if st[0] == "ally"}
+        if not policy and not allies:
             return None
+        policy = policy or {}
         n, b = self.notation, self.b
-        stances = {}
+
+        def trust_of(cid):
+            given = {n.country_id(k): v for k, v in (policy.get("trust") or {}).items()}
+            trust = given.get(cid, profile.get(cid, (None, DEFAULT_TRUST))[1])
+            return min(max(float(trust), 0.0), 1.0)
+
+        stances = {cid: (stance, trust_of(cid)) for cid, (stance, _) in allies.items()}
         for name, stance in (policy.get("stances") or {}).items():
             stance = str(stance).lower()
             if stance not in ("ally", "neutral", "hostile"):
                 raise ValueError(f"stance for {name} must be ally, neutral or hostile")
-            trust = float((policy.get("trust") or {}).get(name, DEFAULT_TRUST))
-            stances[n.country_id(name)] = (stance, min(max(trust, 0.0), 1.0))
-        for name, trust in (policy.get("trust") or {}).items():
+            cid = n.country_id(name)
+            stances[cid] = (stance, trust_of(cid))
+        for name in policy.get("trust") or {}:
             cid = n.country_id(name)
             if cid not in stances:
-                stances[cid] = ("neutral", min(max(float(trust), 0.0), 1.0))
+                stances[cid] = ("neutral", trust_of(cid))
         expected = {}
         for text in policy.get("expected_orders") or []:
             unit, order = n.parse(text)
@@ -73,7 +84,7 @@ class SearchService:
             if cid == self.country:
                 raise ValueError(f"{text!r} is our own unit; use require_orders")
             expected.setdefault(cid, {})[b.province(unit["terrID"])] = order
-            stances.setdefault(cid, ("neutral", DEFAULT_TRUST))
+            stances.setdefault(cid, ("neutral", trust_of(cid)))
         require = {}
         for text in policy.get("require_orders") or []:
             unit, order = n.parse(text)

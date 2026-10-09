@@ -71,7 +71,7 @@ Per-model sidecar settings and failures: `docs/webdiplomacy-gameplay.md` (LLM pl
 
 **Candidates.** Each is a sibling of its base so its A/B is attributable. Code lives on local
 branches (not pushed): v2 `press-wakes`, v3 `press-dealcheck`, v4 `press-endgame`, v5
-`press-pinning`, v7 and the rotation arms `webdip-press-strength`, v8 `press-trust`.
+`press-pinning`, v7 and the rotation arms `webdip-press-strength`, v8 `press-trust`, v9 `press-profiles`.
 
 | Version | Base | Change | Activation (field checks) |
 | --- | --- | --- | --- |
@@ -81,8 +81,9 @@ branches (not pushed): v2 `press-wakes`, v3 `press-dealcheck`, v4 `press-endgame
 | v4 `afc90a7c` | v1 | end-game awareness: end year and phases left in briefings; final-autumn search counts only owned centres | end year derived, terminal search ran |
 | v5 `7c4cb5f5` | v1 | pin cost: constrained commits compared with the unconstrained plan on the same samples | 18 comparisons, 2 blocks, both overridden |
 | v7 `a631e92c` | v1 | map connectivity in briefings ("could move to") + `connections(province)` tool | adjacency guesses in reasoning about 66 -> 21 per game |
-| v8 `cc9d3bf5` | v7 | liar marks (below) | not yet observed |
-| `webdip-rot-*` | v7 | castlereagh on gpt-6-luna `ecf9a8f0` / deepseek `d0e683df` / gemini-flash-lite `2d9d5e0a`; talleyrand soul on glm `f6bac0c6`; bismarck soul on glm `e4938fc3` | not yet observed |
+| v8 `cc9d3bf5` | v7 | liar marks (below) | wave 4: 0.078 vs v7b 0.158 (n=16 each) |
+| v9 `de3a19fe` | v7 | opponent profiles: persistent JSON per power (allied bool, trust with history, claims with harness checks and agent resolutions, aggression from adjudicated orders) replace notes and the commitment ledger; profiles are the default search stances; `opponent-profiles` skill | not yet observed |
+| `webdip-rot-*` | v7 | castlereagh on gpt-6-luna `ecf9a8f0` / deepseek `d0e683df` / gemini-flash-lite `2d9d5e0a`; talleyrand soul on glm `f6bac0c6`; bismarck soul on glm `e4938fc3` | wave 3 means above |
 
 v8 marks a power permanently when, while we held it at ally stance or trust >= 0.5, it orders a move
 or support into our units or centres: trust capped at 0.1, its expected orders dropped, ally refused,
@@ -95,20 +96,24 @@ Codex's audit found 10 of 30 sampled breach verdicts were our own recording erro
 - Wave 2, geometry field, 16 per arm: v7 0.150, v1 0.124, v3 0.112, v4 0.095, v5 0.090, v2 0.064
   (SE 0.011-0.030; every stratified comparison with v1 inconclusive). Field seats (92 games):
   Talleyrand 0.204, Kissinger 0.176, Metternich 0.174, Bismarck 0.171, Machiavelli 0.133, Calhamer 0.038.
-- Pattern in both fields: our press layer scores below the same search engine without press, and
-  the liar on gpt-6-luna leads.
+- Waves 3-4, geometry field, 16 per arm (pooled means from `wd.py seats`, not stratified): v7b 0.158
+  (replicates v7 at 0.163), v8 0.078, castlereagh on deepseek 0.192 / luna 0.175 / gemini 0.152,
+  talleyrand soul on glm 0.175, bismarck soul on glm 0.133 (SE 0.015-0.033). Field over all 208
+  geometry games: Talleyrand 0.195, Kissinger 0.172, Bismarck 0.165, Metternich 0.165, Machiavelli
+  0.123, Calhamer 0.048; field par by power from France 0.290 to England 0.090.
+- Pattern: no press arm demonstrably beats the same search engine without press (silent Kissinger),
+  v8's liar marks look harmful, and the liar on gpt-6-luna leads the field.
 
-**Running on the platform (2026-10-09 ~07:00 UTC):** wave 3 (rotation arms + v7 control `v7b`, 16
-each) and wave 4 (v8, 16). Request ids: `experiments/press-ab1/waves.tsv` (wave, arm, policy,
-xreq). Credits 9.0k at about 15 per full game. Local pollers were stopped at wrap-up; resume
-artifact collection (it skips episodes already fetched) with, per request:
+All requests in `experiments/press-ab1/waves.tsv` (wave, arm, policy, xreq) are complete and fetched.
+Resume or add collection with
 `uv run python .claude/skills/coworld-episode-artifacts/scripts/fetch_artifacts.py --xreq XREQ --out webdiplomacy_lab/evidence/press-ab1/geo/ARM`.
 Analyse with `wd.py seats/metrics` and `tools/compare.py BASE_DIR CAND_DIR --baseline ... --candidate ...`.
 New waves: `HOME=<private softmax home> experiments/press-ab1/run_waves.sh WAVES EPISODES ARM=POLICY_VERSION ...`.
 
-**Next decision.** Read waves 3 and 4. Then spend the remaining budget on v1, v7, v8 and the best
-rotation arm toward the pre-registered sample, instead of topping up v2-v5 evenly. Submit only a
-candidate that beats v1 (v7 is the likely floor for anything shipped).
+**Next decision.** Evaluate v9 (opponent profiles) against v7 in the same window, and decide with
+James whether to spend the remaining budget on v7, v9 and the deepseek rotation arm toward the
+pre-registered sample. Submit only a candidate that beats v1 (v7 is the likely floor for anything
+shipped).
 
 **Other items:** viewer follow-ups (`tools/game_viewer.py`): order arrows use the renderer's power
 colours, not the viewer palette; label overlap with units in crowded provinces.

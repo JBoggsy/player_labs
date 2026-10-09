@@ -20,7 +20,6 @@ from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.usage import UsageLimits
 
 from webdip_bot import config
-from webdip_bot.dipmap import POWER
 
 HERE = Path(__file__).resolve().parent
 SPEND_HEADER = "x-coworld-spend-usd"
@@ -130,7 +129,7 @@ class Toolbox:
         return self._guard("predict", {"power": power}, lambda: self.p.service.predict(power, self.p.policy))
 
     def search(self, policy: dict) -> str:
-        """Run look-ahead search under a policy and return the best orders for your units with expected/worst-case centres and per-order success rates. Policy keys (all optional): stances {POWER: ally|neutral|hostile}, trust {POWER: 0-1}, expected_orders [other powers' promised orders], forbid_moves_into [provinces], require_orders [your orders that must be played], center_values {POWER: bonus per centre taken from them}, risk 0-1. Does not change your submitted orders."""
+        """Run look-ahead search under a policy and return the best orders for your units with expected/worst-case centres and per-order success rates. Allies and trust come from your opponent profiles; the policy can override them for this call. Policy keys (all optional): stances {POWER: ally|neutral|hostile}, trust {POWER: 0-1}, expected_orders [other powers' promised orders], forbid_moves_into [provinces], require_orders [your orders that must be played], center_values {POWER: bonus per centre taken from them}, risk 0-1. Does not change your submitted orders."""
         return self._guard("search", {"policy": policy}, lambda: self.p.service.search(policy)[1])
 
     def evaluate(self, orders: list[str], policy: dict | None = None) -> str:
@@ -171,11 +170,26 @@ class Toolbox:
             return "\n".join(thread) or "(no private messages with this power yet)"
         return self._guard("conversation", {"power": power}, run)
 
-    def record_commitment(self, power: str, orders: list[str] | None = None, dmz: list[str] | None = None,
-                          note: str = "") -> str:
-        """Record a promise made THIS phase so the referee checks it after adjudication. `power` is who promised (a power name, or ME for your own promise); `orders` are promised orders in standard notation; `dmz` are provinces that power promised not to enter."""
-        return self._guard("record_commitment", {"power": power, "orders": orders, "dmz": dmz, "note": note},
-                           lambda: self.p.record_commitment(power, orders or [], dmz or [], note))
+    def profile(self, power: str) -> str:
+        """The full opponent profile of one power as JSON: allied, trust and its change history, every claim with its check and resolution, every attack it made (who and where), and your notes."""
+        return self._guard("profile", {"power": power}, lambda: self.p.profiles.full(power))
+
+    def set_relationship(self, power: str, reason: str, allied: bool | None = None, trust: float | None = None) -> str:
+        """Update your relationship with one power. `allied` true makes it an ally in every search (it is assumed not to attack you, with probability = trust); `trust` 0-1 is how likely it keeps its word and plays the orders it promised. `reason` says what evidence changed your view. Persists for the rest of the game."""
+        return self._guard("set_relationship", {"power": power, "allied": allied, "trust": trust, "reason": reason},
+                           lambda: self.p.profiles.set_relationship(power, self.p.turn, allied, trust, reason))
+
+    def record_claim(self, power: str, by: str, kind: str, text: str, due: str | None = None,
+                     orders: list[str] | None = None, dmz: list[str] | None = None) -> str:
+        """Add a claim to one power's profile. `by` is THEM (that power's claim or promise to you) or US (your promise to that power). `kind`: promise, intention, information, threat or request. `text` states the claim exactly. `due` is the phase it concerns, e.g. "F1903" (default: this phase). For this phase you may add the concrete `orders` (standard notation, units of whoever made the claim) and `dmz` provinces (that side promised not to enter); after adjudication the harness adds a check of what was actually ordered."""
+        arguments = {"power": power, "by": by, "kind": kind, "text": text, "due": due, "orders": orders, "dmz": dmz}
+        return self._guard("record_claim", arguments,
+                           lambda: self.p.record_claim(power, by, kind, text, due, orders or [], dmz or []))
+
+    def resolve_claim(self, power: str, claim_id: str, outcome: str, note: str) -> str:
+        """Close a claim in one power's profile. `outcome`: kept or broken (promises), true or false (information), void (no longer applies, or it was recorded wrongly). `note` gives the evidence."""
+        return self._guard("resolve_claim", {"power": power, "claim_id": claim_id, "outcome": outcome, "note": note},
+                           lambda: self.p.profiles.resolve_claim(power, claim_id, self.p.turn, outcome, note))
 
     def update_plan(self, text: str) -> str:
         """Replace your plan.md (objectives, alliance map, intentions for next phases). Keep it under 3000 characters."""
@@ -185,14 +199,8 @@ class Toolbox:
         return self._guard("update_plan", {"text": text}, run)
 
     def note_power(self, power: str, text: str) -> str:
-        """Replace your notes on one power (disposition toward you, trust, goals, style, promises). Keep it under 1800 characters."""
-        def run():
-            name = power.strip().upper()
-            if name not in POWER.values():
-                raise ValueError(f"unknown power {power!r}")
-            self.p.workspace.set_note(name, text)
-            return f"notes on {name} saved"
-        return self._guard("note_power", {"power": power, "text": text}, run)
+        """Replace your free-text notes in one power's profile (goals, style, what it wants from you). Keep it under 1800 characters."""
+        return self._guard("note_power", {"power": power, "text": text}, lambda: self.p.profiles.set_notes(power, text))
 
     def read_skill(self, name: str) -> str:
         """Load the full text of one skill listed in your instructions."""
@@ -205,8 +213,8 @@ class Toolbox:
 
     def all(self):
         return [self.board, self.connections, self.predict, self.search, self.evaluate, self.assess_deal, self.commit_orders,
-                self.send_press, self.conversation, self.record_commitment, self.update_plan, self.note_power,
-                self.read_skill]
+                self.send_press, self.conversation, self.profile, self.set_relationship, self.record_claim,
+                self.resolve_claim, self.note_power, self.update_plan, self.read_skill]
 
 
 def run_wake(agent, prompt, seconds, request_limit):

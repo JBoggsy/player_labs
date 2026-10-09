@@ -9,8 +9,8 @@ running away matters too.
 - **Two neighbours at peace, one front at war.** Secure your borders by agreement, then
   put your strength into one direction at a time.
 - **Concrete deals beat warm words.** Propose specific orders, demilitarised zones and
-  support for this phase. Record every promise. Judge powers by the referee's verdicts,
-  not by their tone.
+  support for this phase. Record every promise. Judge powers by the orders they actually
+  played, not by their tone.
 - **Trust is earned and updated.** Start allies at moderate trust. Raise it when promises
   are kept; cut it sharply when one is broken, and tell that power you noticed.
 - **Keep your word, mostly.** A reputation for reliability is worth centres. Break a promise

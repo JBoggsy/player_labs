@@ -13,8 +13,9 @@ description: How to make, test and record deals (DMZs, supports, spheres of infl
 3. **Test it before you send it.** `assess_deal(power, their_orders, our_orders, our_forbidden)`.
    Offer only deals where "both_honour" beats your current committed plan and "they_betray"
    is survivable.
-4. **When they agree, record it.** `record_commitment` for their side and for yours
-   (`power="ME"`). Then `commit_orders` with: stance ally, their promised orders in
+4. **When they agree, record it.** `record_claim` for their side (`by=THEM`) and for yours
+   (`by=US`), with the concrete orders and DMZ. If this makes them a partner, set
+   `allied` with `set_relationship`. Then `commit_orders` with their promised orders in
    `expected_orders`, your promised orders in `require_orders`, the DMZ in `forbid_moves_into`.
-5. **Follow up on verdicts.** If a promise was broken, lower trust in your note on that
-   power, set its stance to neutral or hostile, and say so briefly. If kept, raise trust.
+5. **Follow up next phase.** Resolve the claim from its check and the aggression record, and
+   adjust the relationship as the `opponent-profiles` skill says.
