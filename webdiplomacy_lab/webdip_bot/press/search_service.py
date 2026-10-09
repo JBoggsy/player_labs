@@ -44,6 +44,7 @@ class SearchService:
         self.variant, self.board, self.country, self.turn = variant, board, country, turn
         self.slots, self.state, self.api, self.context, self.seed = slots, state, api, context, seed
         self.calls = 0
+        self.terminal = False  # final autumn of the game: only owned centres count afterwards
         probe = SearchBot(variant, board, country, "Diplomacy", turn, random.Random(seed))
         self.b = probe.b
         self.notation = Notation(self.b, dipmap(variant))
@@ -94,7 +95,10 @@ class SearchService:
 
     def _config(self, policy):
         risk = float((policy or {}).get("risk", config.SEARCH_RISK))
-        return {"SEARCH_RISK": min(max(risk, 0.0), 1.0)}
+        values = {"SEARCH_RISK": min(max(risk, 0.0), 1.0)}
+        if self.terminal:  # nothing after this adjudication is scored: ignore position and lost units
+            values.update(SEARCH_POS_WEIGHT=0.0, SEARCH_DISLODGED_WEIGHT=0.0)
+        return values
 
     def _bot(self, policy):
         self.calls += 1

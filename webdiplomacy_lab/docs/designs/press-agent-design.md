@@ -112,7 +112,12 @@ A wake ends `ok`, `time_limit` (`PRESS_WAKE_SECONDS`, 60 s), `request_limit`
 (`PRESS_REQUEST_LIMIT`, 8 model calls) or `error`. Anything already done stays: sent press
 stands and each `commit_orders` saves orders immediately. `PRESS_FINAL_MARGIN_S` (15 s)
 before the deadline the last saved orders are marked Ready. Press that arrives between
-wakes is queued and shown at the next wake. Retreats and builds are played by
+wakes is queued and shown at the next wake. Every briefing states the game's end year and the movement
+phases left; the end year comes from `WEBDIP_END_YEAR` or, since the launcher does not pass
+`rules.end_year`, from `config.PRESS_END_YEAR_BY_PHASE_MINUTES`. Final-year briefings add an
+instruction to play for centres owned after the last autumn, and in that last autumn every search
+drops the position and lost-unit terms (`SEARCH_POS_WEIGHT`, `SEARCH_DISLODGED_WEIGHT` = 0). Trace:
+`press_end_year`, `press_final_year`, `press_terminal_search`. Retreats and builds are played by
 SearchBot/DumbBot without a wake.
 
 ## Knowledge structures

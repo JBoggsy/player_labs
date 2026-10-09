@@ -101,3 +101,6 @@ PRESS_COMMIT_MARGIN_S = 75.0        # commit wake starts this long before the de
 PRESS_FINAL_MARGIN_S = 15.0         # orders saved with Ready this long before the deadline
 PRESS_MAX_MESSAGES_PER_PHASE = 8
 PRESS_MAX_MESSAGE_CHARS = 600
+# Year cap per variant (coworld manifest), keyed by movement-phase minutes. The launcher gets
+# rules.end_year in its hello but does not pass it to the bot; WEBDIP_END_YEAR overrides this map.
+PRESS_END_YEAR_BY_PHASE_MINUTES = {1: 1910, 3: 1904, 4: 1908, 7: 1904}

@@ -125,12 +125,30 @@ class PressPlayer:
         self.unread += fresh
         return bool(fresh)
 
+    def horizon(self):
+        """Text on when the game ends, plus a final-year instruction when it applies."""
+        year, autumn = 1901 + self.turn // 2, self.turn % 2 == 1
+        final_turn = (self.end_year - 1901) * 2 + 1
+        text = (f"The game ends after the Autumn {self.end_year} moves; only the supply centres you own then "
+                f"count (score = your centres squared / sum of every survivor's centres squared). Movement phases "
+                f"left including this one: {final_turn - self.turn + 1}.")
+        if year == self.end_year and autumn:
+            text += (" THIS IS THE LAST PHASE OF THE GAME. Nothing after it counts: maximise the centres you own "
+                     "after this autumn. Take every centre you can and hold your own. Promises and reputation are "
+                     "worth nothing now; keep a deal only if it gains centres this phase. Do not negotiate about "
+                     "later years.")
+        elif year == self.end_year:
+            text += (" FINAL YEAR: position units to capture or hold centres in the autumn, the last phase. "
+                     "Deals matter only for what they deliver this year.")
+        return text
+
     def briefing(self, kind, fresh, deadline):
         game_year = phase_label(self.turn)
         sent = [m for m in self.journal.messages if m["from"] == self.country and m["turn"] == self.turn]
         parts = [
             f"# You play {POWER[self.country]}. {game_year} movement phase. Wake: {kind}. "
             f"About {int(deadline - time.time())} s left before orders lock.",
+            self.horizon(),
             "## Board", self.service.notation.brief(self.country),
             "## Referee facts (checked by code; not editable)", self.journal.facts(),
             "## Orders currently saved for you",
@@ -184,9 +202,15 @@ class PressPlayer:
         slots = context["orders"]["orders"]
         self.service = SearchService(variant, board, self.country, self.turn, slots, self.state, self.api,
                                      context, self.seed)
+        self.end_year = int(os.environ.get("WEBDIP_END_YEAR")
+                            or config.PRESS_END_YEAR_BY_PHASE_MINUTES.get(int(game.get("phaseMinutes") or 4), 1908))
+        self.service.terminal = self.turn == (self.end_year - 1901) * 2 + 1
         self.policy = None
         self.orders, report, trace = self.service.search(None)
         self.trace = trace
+        self.trace["press_end_year"] = self.end_year
+        self.trace["press_final_year"] = int(1901 + self.turn // 2 == self.end_year)
+        self.trace["press_terminal_search"] = int(self.service.terminal)
         self.api.orders(context, self.orders, ready="No")
         history_ref = (context.get("files") or {}).get("history")
         if history_ref:
