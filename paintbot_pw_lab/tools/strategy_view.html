@@ -1,0 +1,789 @@
+<title>Paintbot PW Strategy</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Merriweather:wght@400;700&family=Merriweather+Sans:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: masthead + build switcher, then one working surface: a dependency map with a docked
+   detail column, or the full strategy document, or the compiled policy. Ink & Print house style. */
+:root {
+  --bg: #fffdf4; --surface: #fffaf0; --surface-alt: #f8f6ef;
+  --fg: #111827; --fg-subtle: #555555; --fg-muted: #6b6560;
+  --navy: #1a3875; --sage: #5d6d41; --terracotta: #945637; --gold: #80601f; --silver: #8a8a8a;
+  --accent: #5573a0; --accent-soft: #eef2f7; --exclusive: #8f5b3f;
+  --border: #e4dac8; --border-strong: #d4c9b5; --border-subtle: #f0ebe1;
+  --hover: rgba(26,56,117,0.06); --edge: #d9cfbd; --dim: 0.22;
+  --code-kw: #1a3875; --code-com: #8a8378; --code-num: #945637; --code-str: #5d6d41; --code-ref: #80601f;
+  --k-K: #1a3875; --k-S: #80601f; --k-R: #945637; --k-C: #5d6d41; --k-SK: #5573a0; --k-P: #8a8a8a; --k-COM: #6b4f8a;
+  --serif: "Merriweather", Georgia, serif;
+  --sans: "Merriweather Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1115; --surface: #151922; --surface-alt: #1d2230;
+  --fg: #eceae4; --fg-subtle: #b8b4ab; --fg-muted: #9a958c;
+  --navy: #a9bbe8; --sage: #a3b88c; --terracotta: #d39a7c; --gold: #d2b26c; --silver: #a8a8a8;
+  --accent: #8ea6d0; --accent-soft: #1f2a40; --exclusive: #d0a07f;
+  --border: #2d3442; --border-strong: #3a4252; --border-subtle: #232936;
+  --hover: rgba(169,187,232,0.08); --edge: #3a4252;
+  --code-kw: #a9bbe8; --code-com: #8a8478; --code-num: #d39a7c; --code-str: #a3b88c; --code-ref: #d2b26c;
+  --k-K: #a9bbe8; --k-S: #d2b26c; --k-R: #d39a7c; --k-C: #a3b88c; --k-SK: #8ea6d0; --k-P: #a8a8a8; --k-COM: #b9a2d6;
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0f1115; --surface: #151922; --surface-alt: #1d2230;
+  --fg: #eceae4; --fg-subtle: #b8b4ab; --fg-muted: #9a958c;
+  --navy: #a9bbe8; --sage: #a3b88c; --terracotta: #d39a7c; --gold: #d2b26c; --silver: #a8a8a8;
+  --accent: #8ea6d0; --accent-soft: #1f2a40; --exclusive: #d0a07f;
+  --border: #2d3442; --border-strong: #3a4252; --border-subtle: #232936;
+  --hover: rgba(169,187,232,0.08); --edge: #3a4252;
+  --code-kw: #a9bbe8; --code-com: #8a8478; --code-num: #d39a7c; --code-str: #a3b88c; --code-ref: #d2b26c;
+  --k-K: #a9bbe8; --k-S: #d2b26c; --k-R: #d39a7c; --k-C: #a3b88c; --k-SK: #8ea6d0; --k-P: #a8a8a8; --k-COM: #b9a2d6;
+  color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 14px; line-height: 1.55; margin: 0; }
+.page { max-width: 1480px; margin: 0 auto; padding-inline: 24px; padding-block: 20px 48px; }
+h1, h2, h3 { font-family: var(--serif); text-wrap: balance; margin: 0; }
+code, .mono, pre.code { font-variant-ligatures: none; }
+code, .mono { font-family: var(--mono); font-size: 0.86em; font-feature-settings: "tnum" 1; }
+.eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-subtle); }
+.muted { color: var(--fg-muted); }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+a { color: var(--navy); }
+
+/* masthead */
+.masthead { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 16px 40px; border-bottom: 2px solid var(--border-strong); padding-bottom: 18px; }
+.masthead h1 { font-size: 26px; line-height: 1.25; margin-top: 4px; }
+.thesis { max-width: 68ch; color: var(--fg-subtle); margin: 10px 0 0; }
+.builds { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.build-btn { border: 1px solid var(--border-strong); background: var(--surface); border-radius: 3px; padding: 5px 10px; cursor: pointer; display: inline-flex; gap: 8px; align-items: baseline; }
+.build-btn:hover { background: var(--surface-alt); }
+.build-btn:active { transform: translateY(1px); }
+.build-btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.build-btn .ref { font-family: var(--mono); font-weight: 600; font-size: 13px; }
+.facts { font-size: 12.5px; color: var(--fg-subtle); display: grid; gap: 4px; align-content: start; }
+.facts b { color: var(--fg); font-weight: 600; }
+.verdict { font-size: 13px; margin-top: 2px; }
+.pill { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
+.pill.ok, .pill.new { background: color-mix(in srgb, var(--sage) 16%, transparent); color: var(--sage); }
+.pill.err { background: color-mix(in srgb, var(--terracotta) 16%, transparent); color: var(--terracotta); }
+.pill.changed { background: color-mix(in srgb, var(--gold) 16%, transparent); color: var(--gold); }
+.pill.reused, .pill.none { background: var(--surface-alt); color: var(--fg-muted); }
+.results { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 4px; }
+.results th { text-align: left; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-muted); font-weight: 700; border-bottom: 1px solid var(--border); padding: 3px 6px 3px 0; }
+.results td { padding: 3px 6px 3px 0; border-bottom: 1px solid var(--border-subtle); font-variant-numeric: tabular-nums; }
+.results td.num { white-space: nowrap; font-family: var(--mono); font-size: 12px; text-align: right; }
+.results th.num { text-align: right; }
+
+/* toolbar */
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding-block: 12px; border-bottom: 1px solid var(--border); }
+.tabs { display: flex; gap: 2px; }
+.tab { border: 0; background: none; padding: 6px 10px; cursor: pointer; font-family: var(--serif); font-weight: 700; font-size: 13px; color: var(--fg-muted); border-bottom: 2px solid transparent; }
+.tab:hover { color: var(--fg); background: var(--hover); }
+.tab[aria-selected="true"] { color: var(--navy); border-bottom-color: var(--navy); }
+.search { border: 1px solid var(--border-strong); background: var(--surface); border-radius: 3px; padding: 5px 9px; min-width: 0; width: 220px; max-width: 100%; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--fg-subtle); margin-left: auto; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; vertical-align: 0; margin-right: 5px; }
+
+/* map view */
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 470px); gap: 0 28px; align-items: start; }
+.map-wrap { overflow-x: auto; padding-block: 14px; min-width: 0; }
+.map-note { font-size: 12px; color: var(--fg-muted); margin: 0 0 6px; max-width: 80ch; }
+svg.map { display: block; width: 100%; height: auto; min-width: 860px; }
+svg.map .col-title { font: 700 10px var(--sans); letter-spacing: 0.1em; text-transform: uppercase; fill: var(--fg-subtle); }
+svg.map .col-sub { font: 400 10.5px var(--sans); fill: var(--fg-muted); }
+svg.map .edge { fill: none; stroke: var(--edge); stroke-width: 1.2; transition: opacity .15s, stroke .15s; }
+svg.map .edge.up { stroke: var(--navy); stroke-width: 1.8; }
+svg.map .edge.down { stroke: var(--terracotta); stroke-width: 1.8; }
+svg.map .node { cursor: pointer; transition: opacity .15s; }
+svg.map .node rect.box { fill: var(--surface); stroke: var(--border-strong); stroke-width: 1; }
+svg.map .node:hover rect.box { fill: var(--surface-alt); }
+svg.map .node.sel rect.box { stroke: var(--navy); stroke-width: 2; fill: var(--accent-soft); }
+svg.map .node .label { font: 600 12px var(--sans); fill: var(--fg); }
+svg.map .node .meta { font: 400 10.5px var(--mono); fill: var(--fg-muted); }
+svg.map .node .bar-bg { fill: var(--border-subtle); }
+svg.map .node .flag { font: 700 9px var(--sans); letter-spacing: 0.06em; }
+svg.map.focus .node.faded, svg.map.focus .edge.faded { opacity: var(--dim); }
+svg.map .node.miss { opacity: var(--dim); }
+
+.detail { position: sticky; top: env(safe-area-inset-top, 0px); max-height: 100vh; overflow-y: auto; padding-block: 16px 32px; border-left: 1px solid var(--border); padding-left: 24px; min-width: 0; }
+.detail h2 { font-size: 21px; line-height: 1.3; margin-top: 4px; font-family: var(--mono); font-weight: 600; letter-spacing: -0.01em; }
+.detail .summary { font-family: var(--serif); font-size: 15px; line-height: 1.6; margin: 8px 0 0; }
+.sec { margin-top: 20px; }
+.sec > .eyebrow { display: block; margin-bottom: 6px; color: var(--navy); }
+.prose { max-width: 68ch; }
+.prose p { margin: 0 0 8px; }
+.prose code { background: var(--surface-alt); padding: 0 3px; border-radius: 3px; }
+.ref { color: var(--navy); cursor: pointer; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; background: none; border: 0; padding: 0; font-family: var(--mono); font-size: 0.86em; }
+.ref:hover { text-decoration-color: var(--navy); }
+.links { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; font-size: 13px; }
+.links .k { color: var(--fg-muted); font-size: 12px; }
+.chiplist { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.kv { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.kv td { padding: 4px 8px 4px 0; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
+.kv td:first-child { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+.kv td.val { font-family: var(--mono); font-size: 12px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.metric-big { font-family: var(--serif); font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.metric-line { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.meter { height: 6px; background: var(--border-subtle); border-radius: 3px; overflow: hidden; margin: 6px 0 4px; max-width: 320px; }
+.meter > span { display: block; height: 100%; background: var(--navy); }
+.note { font-size: 12px; color: var(--fg-muted); margin: 4px 0 0; max-width: 68ch; }
+.empty { border: 1px dashed var(--border); padding: 8px 10px; font-size: 12.5px; color: var(--fg-muted); font-style: italic; border-radius: 3px; }
+.history { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.history li { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 2px 12px; font-size: 12.5px; }
+.history .when { font-family: var(--mono); font-size: 11.5px; color: var(--fg-muted); }
+.history .ev { font-size: 12px; color: var(--fg-subtle); }
+.checks { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 4px; font-size: 13px; }
+.checks b { font-weight: 600; }
+
+/* disclosure (BASIC) */
+.disc { border: 1px solid var(--border-strong); border-radius: 6px; margin-top: 20px; overflow: hidden; }
+.disc > button { width: 100%; display: flex; align-items: center; gap: 10px; background: var(--surface); border: 0; padding: 8px 12px; cursor: pointer; text-align: left; }
+.disc > button:hover { background: var(--surface-alt); }
+.disc[data-open="true"] > button { background: var(--accent-soft); }
+.disc .chev { transition: transform .2s; color: var(--fg-muted); }
+.disc[data-open="true"] .chev { transform: rotate(90deg); }
+.disc .dt { font-weight: 600; font-size: 13px; }
+.disc .dm { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--fg-muted); }
+.disc .body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .2s ease; }
+.disc[data-open="true"] .body { grid-template-rows: 1fr; }
+.disc .body > div { overflow: hidden; min-height: 0; }
+pre.code { margin: 0; padding: 10px 12px; background: var(--surface-alt); overflow: auto; font-family: var(--mono); font-size: 12px; line-height: 1.55; max-height: 70vh; tab-size: 2; }
+pre.code .ln { display: inline-block; width: 3.4em; color: var(--fg-muted); opacity: .6; user-select: none; text-align: right; padding-right: 1em; }
+.t-kw { color: var(--code-kw); font-weight: 600; }
+.t-com { color: var(--code-com); font-style: italic; }
+.t-num { color: var(--code-num); }
+.t-str { color: var(--code-str); }
+.t-ref { color: var(--code-ref); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
+.copy { border: 1px solid var(--border-strong); background: var(--surface); border-radius: 3px; font-size: 11px; padding: 2px 8px; cursor: pointer; }
+.copy:hover { background: var(--surface-alt); }
+
+/* document view */
+.doc { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 32px; padding-top: 18px; }
+.toc { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; font-size: 12.5px; padding-block: 4px 24px; }
+.toc .eyebrow { display: block; margin: 14px 0 4px; }
+.toc button { display: block; background: none; border: 0; padding: 2px 0; cursor: pointer; font-family: var(--mono); font-size: 12px; color: var(--fg-subtle); text-align: left; }
+.toc button:hover { color: var(--navy); }
+.doc-body { min-width: 0; max-width: 860px; }
+.doc-body > h2 { font-size: 13px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--navy); margin: 34px 0 6px; padding-bottom: 6px; border-bottom: 2px solid var(--border-strong); }
+.doc-intro { font-family: var(--serif); font-size: 15px; line-height: 1.7; }
+.doc-intro ul { padding-left: 20px; }
+.comp { padding-block: 18px; border-bottom: 1px solid var(--border); scroll-margin-top: 12px; }
+.comp-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+.comp-head h3 { font-family: var(--mono); font-size: 16px; font-weight: 600; }
+.comp-head .on-map { margin-left: auto; font-size: 12px; }
+.comp .summary { font-family: var(--serif); margin: 4px 0 8px; }
+.comp .metric-inline { font-size: 12.5px; color: var(--fg-subtle); margin-bottom: 8px; }
+.field { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; font-size: 13.5px; margin-top: 6px; }
+.field > .eyebrow { padding-top: 3px; font-size: 10px; }
+.rules-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+.rules-table th { text-align: left; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-muted); border-bottom: 1px solid var(--border-strong); padding: 4px 8px 4px 0; }
+.rules-table td { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
+.rules-table td.num { font-family: var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
+
+/* policy view */
+.policy { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; padding-top: 18px; }
+.policy pre.code { max-height: none; border-radius: 6px; }
+.policy-intro { font-size: 13px; color: var(--fg-subtle); margin: 0 0 10px; max-width: 80ch; }
+
+@media (max-width: 1100px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .detail { position: static; max-height: none; border-left: 0; padding-left: 0; border-top: 2px solid var(--border-strong); }
+}
+@media (max-width: 760px) {
+  .page { padding-inline: 16px; }
+  .masthead { grid-template-columns: minmax(0, 1fr); }
+  .doc, .policy { grid-template-columns: minmax(0, 1fr); }
+  .toc { position: static; max-height: 220px; border-bottom: 1px solid var(--border); }
+  .legend { margin-left: 0; }
+  .field { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .history li { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="page">
+  <header class="masthead">
+    <div>
+      <div class="eyebrow">Paintbot PW &middot; strategy source and compiled policy</div>
+      <h1 id="title"></h1>
+      <p class="thesis" id="thesis"></p>
+      <div class="builds" id="builds" role="group" aria-label="Build"></div>
+    </div>
+    <div class="facts" id="facts"></div>
+  </header>
+
+  <div class="toolbar">
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" data-view="map" aria-selected="true">Map</button>
+      <button class="tab" role="tab" data-view="doc" aria-selected="false">Document</button>
+      <button class="tab" role="tab" data-view="policy" aria-selected="false">Compiled BASIC</button>
+    </div>
+    <input class="search" id="search" type="search" placeholder="Find a component or field" aria-label="Find a component">
+    <div class="legend" id="legend"></div>
+  </div>
+
+  <section id="view-map">
+    <div class="workspace">
+      <div class="map-wrap">
+        <p class="map-note">A line joins a component to what it uses. Select a component: <span style="color:var(--navy)">blue</span> lines lead to everything it depends on, <span style="color:var(--terracotta)">rust</span> lines to everything that depends on it. The bar under each node is its local activation share.</p>
+        <svg class="map" id="map" role="img" aria-label="Strategy component map"></svg>
+      </div>
+      <aside class="detail" id="detail" aria-live="polite"></aside>
+    </div>
+  </section>
+  <section id="view-doc" hidden>
+    <div class="doc"><nav class="toc" id="toc"></nav><div class="doc-body" id="doc"></div></div>
+  </section>
+  <section id="view-policy" hidden>
+    <div class="policy"><nav class="toc" id="ptoc"></nav><div style="min-width:0"><p class="policy-intro" id="pintro"></p><div id="pcode"></div></div></div>
+  </section>
+</div>
+
+<script id="data" type="application/json">/*__STRATEGY_DATA__*/null</script>
+<script>
+(function () {
+"use strict";
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const KINDS = {
+  K:   { name: "Knowledge",     col: 0, blurb: "what each cog believes" },
+  S:   { name: "Situations",    col: 1, blurb: "conditions read by rules" },
+  R:   { name: "Rules",         col: 2, blurb: "highest priority wins" },
+  C:   { name: "Capabilities",  col: 3, blurb: "what the cog does" },
+  COM: { name: "Communication", col: 3, blurb: "shouted messages" },
+  SK:  { name: "Skills",        col: 4, blurb: "authored BASIC" },
+  P:   { name: "Primitives",    col: 5, blurb: "host commands" },
+};
+const DOC_ORDER = ["P", "K", "S", "SK", "C", "ST", "COM"];
+const SECTION_NAME = { P: "Primitives", K: "Knowledge", S: "Situations", SK: "Skills", C: "Capabilities", ST: "Strategy", COM: "Communication" };
+const FIELD_ORDER = ["Spec", "Sources", "Memory", "Outputs", "Params", "Log", "Uses", "Code", "Content", "Encoding", "Send when", "Directions", "Done when", "Roles squad", "Checks", "Rationale", "Status"];
+const state = { build: 0, sel: null, view: "map", query: "" };
+let B, byId, prefixToId, usedBy;
+
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const pct = v => v == null ? "–" : (v * 100 >= 10 ? (v * 100).toFixed(0) : (v * 100).toFixed(1)) + "%";
+const short = id => id.replace(/^[A-Z]+\./, "");
+const fmt = n => typeof n === "number" ? n.toLocaleString("en-US") : n;
+
+function prepare() {
+  B = DATA.builds[state.build];
+  const nodes = B.components.concat(B.rules);
+  byId = Object.fromEntries(nodes.map(n => [n.id, n]));
+  prefixToId = {};
+  B.components.forEach(c => { prefixToId[c.id.toLowerCase().replace(".", "_")] = c.id; });
+  usedBy = {};
+  nodes.forEach(n => (n.uses || []).forEach(u => { (usedBy[u] = usedBy[u] || []).push(n.id); }));
+  // Every rule runs on the rule table; give R nodes a readable summary.
+  B.rules.forEach(r => {
+    const roles = r.roles ? " for " + Object.keys(r.roles).join(", ") : "";
+    r.summary = (r.condition ? "When " + r.condition : "Always") + ", do " + r.capability + roles + ".";
+  });
+}
+
+/* ---------- text rendering ---------- */
+function inline(text) {
+  let html = esc(text);
+  html = html.replace(/`([^`]+)`/g, (m, inner) => byId[inner] ? refBtn(inner) : "<code>" + inner + "</code>");
+  html = html.replace(/(^|[\s(])((?:K|S|SK|C|COM|R|P)\.[A-Za-z_][A-Za-z0-9_]*)/g,
+    (m, pre, id) => byId[id] ? pre + refBtn(id) : m);
+  // Bare snake_case names outside tags and code are identifiers too.
+  html = html.split(/(<code>.*?<\/code>|<button[^>]*>.*?<\/button>|<[^>]+>)/).map((part, i) =>
+    i % 2 ? part : part.replace(/\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b/g, "<code>$1</code>")).join("");
+  return html;
+}
+const refBtn = id => '<button class="ref" data-go="' + esc(id) + '">' + esc(id) + "</button>";
+
+function prose(text) {
+  // Fields keep the source's two-space continuation lines and "- " sub-bullets.
+  // Long specs read as numbered steps, so each "Step N" starts a paragraph.
+  const lines = String(text || "").replace(/\s+(Step \d+[\s.(:])/g, "\n\n$1").split("\n").map(l => l.replace(/^\s{2}/, ""));
+  let out = "", para = [], list = [];
+  const flushP = () => { if (para.length) out += "<p>" + inline(para.join(" ")) + "</p>"; para = []; };
+  const flushL = () => { if (list.length) out += "<ul>" + list.map(i => "<li>" + inline(i) + "</li>").join("") + "</ul>"; list = []; };
+  lines.forEach(line => {
+    const t = line.trim();
+    if (!t) { flushP(); flushL(); return; }
+    if (t.startsWith("- ")) { flushP(); list.push(t.slice(2)); }
+    else if (list.length && /^\s/.test(line)) { list[list.length - 1] += " " + t; }
+    else { flushL(); para.push(t); }
+  });
+  flushP(); flushL();
+  return '<div class="prose">' + out + "</div>";
+}
+
+function listItems(text) {
+  return String(text || "").split("\n").map(s => s.trim()).filter(s => s.startsWith("- ")).map(s => s.slice(2));
+}
+
+function paramsTable(text) {
+  const rows = listItems(text).map(item => {
+    const m = item.match(/^([a-z0-9_]+)\s*=\s*(-?\d+)\s*([^-]*?)\s*(?:--\s*(.*))?$/);
+    return m ? "<tr><td>" + esc(m[1]) + '</td><td class="val">' + fmt(+m[2]) + (m[3] ? " " + esc(m[3]) : "") + "</td><td>" + inline(m[4] || "") + "</td></tr>"
+             : "<tr><td colspan=3>" + inline(item) + "</td></tr>";
+  });
+  return rows.length ? '<table class="kv">' + rows.join("") + "</table>" : prose(text);
+}
+
+function outputsTable(text) {
+  const rows = listItems(text).map(item => {
+    const m = item.match(/^([a-z0-9_]+(?:\[\d+\])?)\s+--\s+(.*)$/);
+    return m ? "<tr><td>" + esc(m[1]) + "</td><td>" + inline(m[2]) + "</td></tr>" : "<tr><td colspan=2>" + inline(item) + "</td></tr>";
+  });
+  return rows.length ? '<table class="kv">' + rows.join("") + "</table>" : prose(text);
+}
+
+function checksList(text) {
+  const items = listItems(text);
+  if (!items.length) return prose(text);
+  return '<ul class="checks">' + items.map(i => {
+    const m = i.match(/^([A-Za-z ]+?):\s*(.*?)(?:\s*Reads:\s*(.*))?$/);
+    return m ? "<li><b>" + esc(m[1]) + "</b> " + inline(m[2]) + (m[3] ? ' <span class="muted mono">reads ' + esc(m[3].replace(/`/g, "")) + "</span>" : "") + "</li>" : "<li>" + inline(i) + "</li>";
+  }).join("") + "</ul>";
+}
+
+function fieldBody(name, text) {
+  if (name === "Params") return paramsTable(text);
+  if (name === "Outputs") return outputsTable(text);
+  if (name === "Checks") return checksList(text);
+  return prose(text);
+}
+
+/* ---------- BASIC highlighting ---------- */
+const KW = new Set("sub end if then else elseif for to next while wend dim and or not mod return exit call print let do loop step function gosub goto const shared redim until select case".split(" "));
+function highlight(code, firstLine) {
+  const lines = code.replace(/\n$/, "").split("\n");
+  return lines.map((line, i) => {
+    let out = "", rest = line;
+    const tokenRe = /('.*$)|("(?:[^"]|"")*")|(\b\d+\b)|([A-Za-z_][A-Za-z0-9_]*)|([\s\S])/g;
+    let m;
+    while ((m = tokenRe.exec(rest))) {
+      if (m[1]) out += '<span class="t-com">' + esc(m[1]) + "</span>";
+      else if (m[2]) out += '<span class="t-str">' + esc(m[2]) + "</span>";
+      else if (m[3]) out += '<span class="t-num">' + m[3] + "</span>";
+      else if (m[4]) {
+        const word = m[4], lower = word.toLowerCase();
+        const pm = lower.match(/^((?:k|s|sk|c|com|p)_[a-z0-9_]+?)__/);
+        if (KW.has(lower)) out += '<span class="t-kw">' + word + "</span>";
+        else if (pm && prefixToId[pm[1]]) out += '<span class="t-ref" data-go="' + prefixToId[pm[1]] + '" title="' + prefixToId[pm[1]] + '">' + word + "</span>";
+        else out += word;
+      } else out += esc(m[5]);
+    }
+    return '<span class="ln">' + (firstLine + i) + "</span>" + out;
+  }).join("\n");
+}
+
+const codeStore = {};
+let codeSeq = 0;
+function disclosure(title, meta, code, opts) {
+  const id = "code" + (++codeSeq);
+  codeStore[id] = code;
+  return '<div class="disc" data-open="' + (opts && opts.open ? "true" : "false") + '" data-code-id="' + id + '">' +
+    '<button type="button" aria-expanded="false"><span class="chev">&#9656;</span><span class="dt">' + esc(title) + '</span><span class="dm">' + esc(meta) + "</span></button>" +
+    '<div class="body"><div><div style="display:flex;justify-content:flex-end;padding:6px 8px 0;background:var(--surface-alt)"><button class="copy" type="button" data-copy="' + id + '">Copy</button></div>' +
+    '<pre class="code" id="' + id + '" data-lazy="1"></pre></div></div></div>';
+}
+
+/* ---------- metrics ---------- */
+function metricSummary(n) {
+  const m = n.metrics;
+  if (!B.telemetry) return null;
+  if (!m) return n.kind === "SK" ? "runs every tick" : n.kind === "P" ? "host command" : null;
+  if (m.kind === "rule") return pct(m.share) + " selected";
+  if (m.kind === "capability") return pct(m.share) + " active";
+  if (m.kind === "situation") return pct(m.share) + " true";
+  if (m.kind === "message") return fmt(m.sent) + " sent";
+  if (m.kind === "knowledge") return m.fields ? Object.keys(m.fields).length + " logged" : "not logged";
+  return null;
+}
+const shareOf = n => n.metrics && typeof n.metrics.share === "number" ? n.metrics.share : null;
+
+function telemetrySource() {
+  const t = B.telemetry;
+  if (!t) return "";
+  const o = t.outcomes || {};
+  const vs = o.games ? " Local result vs " + esc(o.opponent || "the opponent") + ": " + o.wins + " of " + o.games + " won, mean rated outcome " + (o.mean_outcome ?? "–") + "." : "";
+  return "Local sample: " + t.episodes + " recorded matches, " + t.seats + " of our seats, " + fmt(t.decision_ticks) +
+    " living decision ticks (<span class=\"mono\">" + esc(t.source) + "</span>)." + vs +
+    " Local runs show what activates. They do not measure strength against the league field.";
+}
+
+function metricsSection(n) {
+  const m = n.metrics;
+  if (!B.telemetry) return '<div class="empty">No seat-log telemetry for this build. Record it with <span class="mono">pw_intent.py record</span> (see the tool docstring) and regenerate.</div>';
+  let html = "";
+  if (!m) {
+    if (n.kind === "SK") html = '<p class="prose">Skills print no telemetry line. Every capability calls this skill once per tick, so it runs on every living tick.</p>';
+    else if (n.kind === "P") html = '<p class="prose">Primitives are host commands with no telemetry of their own.</p>';
+    else html = '<div class="empty">This component has no telemetry code in this build.</div>';
+  } else if (m.kind === "rule" || m.kind === "capability" || m.kind === "situation") {
+    const verb = { rule: "of living decision ticks this rule was selected", capability: "of living decision ticks this capability was running", situation: "of living decision ticks this situation was true" }[m.kind];
+    html = '<div class="metric-line"><span class="metric-big">' + pct(m.share) + '</span><span class="muted">' + verb + "</span></div>" +
+      '<div class="meter"><span style="width:' + ((m.share || 0) * 100).toFixed(1) + '%"></span></div>';
+    if (m.kind === "rule") {
+      const ranks = B.rules.slice().sort((a, b) => (shareOf(b) || 0) - (shareOf(a) || 0)).map(r => r.id);
+      html += '<p class="note">Rank ' + (ranks.indexOf(n.id) + 1) + " of " + ranks.length + " rules by selected time. Priority " + n.priority + ".</p>";
+    }
+    if (m.events && Object.keys(m.events).length) {
+      html += '<table class="kv" style="margin-top:8px">' + Object.entries(m.events).sort((a, b) => b[1] - a[1]).map(([k, v]) =>
+        "<tr><td>" + esc(k) + '</td><td class="val">' + fmt(v) + '</td><td class="muted">' + (v / B.telemetry.seats).toFixed(1) + " per seat-match</td></tr>").join("") + "</table>";
+    }
+  } else if (m.kind === "knowledge" || m.kind === "message") {
+    if (m.kind === "message") html += '<div class="metric-line"><span class="metric-big">' + fmt(m.sent) + '</span><span class="muted">shouts sent, ' + (m.sent / B.telemetry.seats).toFixed(1) + " per seat-match</span></div>";
+    if (m.fields && Object.keys(m.fields).length) {
+      html += '<table class="kv" style="margin-top:6px"><tr><td class="muted">logged value</td><td class="val muted">mean</td><td class="val muted">range</td><td class="muted">most common</td></tr>' +
+        Object.entries(m.fields).map(([k, s]) => "<tr><td>" + esc(k) + '</td><td class="val">' + s.mean + '</td><td class="val">' + fmt(s.min) + "…" + fmt(s.max) + "</td><td>" +
+          s.top.map(([v, p]) => '<span class="mono">' + fmt(v) + '</span> <span class="muted">' + pct(p) + "</span>").join(", ") + "</td></tr>").join("") + "</table>" +
+        '<p class="note">' + fmt(Object.values(m.fields)[0].n) + " samples, taken on the component's Log schedule.</p>";
+    } else if (m.kind === "knowledge") html += '<div class="empty">This knowledge component has no Log field, so its beliefs are not recorded.</div>';
+  }
+  return html + '<p class="note">' + telemetrySource() + "</p>";
+}
+
+function historySection(n) {
+  const h = n.history || [];
+  if (!h.length) return '<div class="empty">Unchanged since the first build in this lineage.</div>';
+  return '<ul class="history">' + h.map(e => {
+    const ev = e.evidence ? '<div class="ev"><span class="pill ' + (e.evidence.verdict === "kept" ? "ok" : "err") + '">' + e.evidence.verdict + "</span> " + inline(e.evidence.change) + " — " + inline(e.evidence.evidence) + "</div>" : "";
+    return '<li><span class="when">' + esc(e.date) + "<br>" + esc(e.ref ? e.ref.split(":")[1] : e.build) + "</span><div>" +
+      '<span class="pill ' + e.status + '">' + e.status + "</span> " + esc(e.subject) +
+      (e.full_rebuild ? ' <span class="muted">(regenerated most units)</span>' : "") +
+      ' <span class="muted mono">' + esc(e.commit) + "</span>" + ev + "</div></li>";
+  }).join("") + "</ul>";
+}
+
+function connections(n) {
+  const ups = (n.uses || []).filter(u => byId[u]);
+  const downs = (usedBy[n.id] || []);
+  const row = (label, ids) => '<span class="k">' + label + '</span><span class="chiplist">' + (ids.length ? ids.map(refBtn).join("") : '<span class="muted">none</span>') + "</span>";
+  return '<div class="links">' + row("Uses", ups) + row("Used by", downs) + "</div>";
+}
+
+/* ---------- detail panel ---------- */
+function renderDetail() {
+  const el = document.getElementById("detail");
+  const n = byId[state.sel];
+  if (!n) {
+    el.innerHTML = '<div class="eyebrow">Select a component</div><p class="summary">' + esc(B.thesis.title) + "</p>" +
+      '<p class="prose">' + B.components.length + " components and " + B.rules.length + " rules in build <span class=\"mono\">" + esc(B.id) + "</span>. Click any node on the map, or a name anywhere on the page, to read its specification, connections, metrics and history.</p>" +
+      '<div class="sec"><span class="eyebrow">Rules by priority</span>' + rulesTable() + "</div>" +
+      '<div class="sec"><span class="eyebrow">Telemetry sample</span><p class="note">' + (telemetrySource() || "No telemetry recorded for this build.") + "</p></div>";
+    wire(el);
+    return;
+  }
+  const f = n.fields || {};
+  const kind = KINDS[n.kind] ? KINDS[n.kind].name : n.kind;
+  let html = '<div class="eyebrow"><span class="dot" style="background:var(--k-' + n.kind + ')"></span>' + esc(kind) +
+    (n.status ? ' &middot; <span class="pill ' + n.status + '">' + n.status + " in this build</span>" : "") + "</div>" +
+    "<h2>" + esc(n.id) + "</h2>" + '<p class="summary">' + inline(f.Summary || n.summary || "") + "</p>";
+  html += '<div class="sec"><span class="eyebrow">Latest metrics</span>' + metricsSection(n) + "</div>";
+  html += '<div class="sec"><span class="eyebrow">Connections</span>' + connections(n) + "</div>";
+  if (n.kind === "R") {
+    html += '<div class="sec"><span class="eyebrow">Rule</span><table class="kv"><tr><td>priority</td><td class="val">' + n.priority + "</td></tr><tr><td>condition</td><td>" + (n.condition ? refBtn(n.condition) : "always") + "</td></tr><tr><td>capability</td><td>" + refBtn(n.capability) + "</td></tr>" +
+      (n.roles ? "<tr><td>roles</td><td>" + esc(Object.entries(n.roles).map(([k, v]) => k + " (seats " + v.join(", ") + ")").join("; ")) + "</td></tr>" : "") + "</table>" +
+      '<p class="note">Rules compile into the shared rule table (<span class="mono">generated.tables</span>) and the runtime selection loop, not into a unit of their own.</p></div>';
+    html += disclosure("Rule table and selection runtime", "generated.tables.bas", B.runtime["generated.tables"] || "");
+  }
+  FIELD_ORDER.forEach(name => {
+    if (f[name] && name !== "Uses" && name !== "Status") html += '<div class="sec"><span class="eyebrow">' + esc(name) + "</span>" + fieldBody(name, f[name]) + "</div>";
+  });
+  if (n.guesses && n.guesses.length) {
+    html += '<div class="sec"><span class="eyebrow">Compiler assumptions</span><ul class="checks">' + n.guesses.map(g =>
+      '<li><span class="pill ' + (g.severity === "low" ? "reused" : "changed") + '">' + esc(g.severity) + "</span> " + inline(g.decision) + ' <span class="muted">' + inline(g.why) + "</span></li>").join("") + "</ul></div>";
+  }
+  html += '<div class="sec"><span class="eyebrow">Change history</span>' + historySection(n) + "</div>";
+  if (f.Status) html += '<p class="note">Source status: ' + esc(f.Status) + "</p>";
+  if (n.code) html += disclosure("Compiled BASIC unit", n.code.split("\n").length + " lines · " + n.id + ".bas", n.code);
+  el.innerHTML = html;
+  wire(el);
+  el.scrollTop = 0;
+}
+
+function rulesTable() {
+  return '<table class="rules-table"><tr><th>Rule</th><th class="num">Priority</th><th>When</th><th class="num">Selected</th></tr>' +
+    B.rules.map(r => "<tr><td>" + refBtn(r.id) + '</td><td class="num">' + r.priority + "</td><td>" + (r.condition ? refBtn(r.condition) : '<span class="muted">always</span>') +
+      (r.roles ? ' <span class="muted">' + esc(Object.keys(r.roles).join(", ")) + "</span>" : "") +
+      '</td><td class="num">' + pct(shareOf(r)) + "</td></tr>").join("") + "</table>";
+}
+
+/* ---------- map ---------- */
+const COLW = 162, GAP = 40, NODEW = 156, NODEH = 46, VGAP = 14, TOP = 54;
+function layout() {
+  const cols = [[], [], [], [], [], []];
+  B.components.concat(B.rules).forEach(n => { if (KINDS[n.kind]) cols[KINDS[n.kind].col].push(n); });
+  cols[2].sort((a, b) => b.priority - a.priority);
+  const pos = {};
+  const place = () => cols.forEach((col, c) => col.forEach((n, i) => { pos[n.id] = { x: c * (COLW + GAP), y: TOP + i * (NODEH + VGAP), n }; }));
+  place();
+  const neighbours = id => (byId[id].uses || []).concat(usedBy[id] || []).filter(x => pos[x]);
+  const bary = n => { const ys = neighbours(n.id).map(x => pos[x].y); return ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : pos[n.id].y; };
+  for (let pass = 0; pass < 4; pass++) {
+    [3, 1, 0, 4, 5].forEach(c => {
+      const keyed = cols[c].map(n => ({ n, k: bary(n) + (n.kind === "COM" ? 1e5 : 0) }));
+      keyed.sort((a, b) => a.k - b.k);
+      cols[c] = keyed.map(o => o.n);
+      place();
+    });
+  }
+  const height = TOP + Math.max(...cols.map(c => c.length)) * (NODEH + VGAP) + 8;
+  return { pos, cols, width: 6 * COLW + 5 * GAP, height };
+}
+
+function closure(id, dir) {
+  const seen = new Set(), stack = [id];
+  while (stack.length) {
+    const cur = stack.pop();
+    const next = dir === "up" ? (byId[cur] && byId[cur].uses || []) : (usedBy[cur] || []);
+    next.forEach(x => { if (byId[x] && !seen.has(x)) { seen.add(x); stack.push(x); } });
+  }
+  return seen;
+}
+
+function renderMap() {
+  const svg = document.getElementById("map");
+  const L = layout();
+  svg.setAttribute("viewBox", "0 0 " + L.width + " " + L.height);
+  let html = "";
+  const titles = [["K"], ["S"], ["R"], ["C", "COM"], ["SK"], ["P"]];
+  titles.forEach((ks, c) => {
+    const x = c * (COLW + GAP);
+    html += '<text class="col-title" x="' + x + '" y="18">' + ks.map(k => KINDS[k].name).join(" · ") + "</text>" +
+      '<text class="col-sub" x="' + x + '" y="34">' + esc(KINDS[ks[0]].blurb) + "</text>";
+  });
+  const edges = [];
+  Object.values(L.pos).forEach(p => (p.n.uses || []).forEach(u => { if (L.pos[u]) edges.push([p.n.id, u]); }));
+  edges.forEach(([a, b]) => {
+    const A = L.pos[a], Bp = L.pos[b];
+    let x1, x2;
+    if (A.x > Bp.x) { x1 = A.x; x2 = Bp.x + NODEW; } else if (A.x < Bp.x) { x1 = A.x + NODEW; x2 = Bp.x; } else { x1 = A.x + NODEW; x2 = Bp.x + NODEW; }
+    const y1 = A.y + NODEH / 2, y2 = Bp.y + NODEH / 2;
+    const dx = A.x === Bp.x ? 40 : (x2 - x1) / 2;
+    html += '<path class="edge" data-a="' + a + '" data-b="' + b + '" d="M' + x1 + "," + y1 + " C" + (x1 + dx) + "," + y1 + " " + (x2 - dx) + "," + y2 + " " + x2 + "," + y2 + '"/>';
+  });
+  Object.values(L.pos).forEach(p => {
+    const n = p.n, share = shareOf(n), meta = metricSummary(n);
+    const status = n.status && n.status !== "reused" && n.kind !== "R" ? n.status : "";
+    html += '<g class="node" tabindex="0" role="button" data-id="' + esc(n.id) + '" transform="translate(' + p.x + "," + p.y + ')">' +
+      "<title>" + esc(n.id + " — " + ((n.fields && n.fields.Summary) || n.summary || "")) + "</title>" +
+      '<rect class="box" width="' + NODEW + '" height="' + NODEH + '" rx="6"/>' +
+      '<circle cx="12" cy="15" r="4" fill="var(--k-' + n.kind + ')"/>' +
+      '<text class="label" x="22" y="19">' + esc(short(n.id).length > 19 ? short(n.id).slice(0, 18) + "…" : short(n.id)) + "</text>" +
+      (n.kind === "R" ? '<text class="meta" x="' + (NODEW - 8) + '" y="19" text-anchor="end">' + n.priority + "</text>" : "") +
+      '<text class="meta" x="22" y="34">' + esc(meta || "") + "</text>" +
+      (status ? '<text class="flag" x="' + (NODEW - 8) + '" y="34" text-anchor="end" fill="var(--' + (status === "new" ? "sage" : "gold") + ')">' + status.toUpperCase() + "</text>" : "") +
+      (share != null ? '<rect class="bar-bg" x="0" y="' + (NODEH - 3) + '" width="' + NODEW + '" height="3"/><rect x="0" y="' + (NODEH - 3) + '" width="' + Math.max(1.5, share * NODEW).toFixed(1) + '" height="3" fill="var(--k-' + n.kind + ')"/>' : "") +
+      "</g>";
+  });
+  svg.innerHTML = html;
+  svg.querySelectorAll(".node").forEach(g => {
+    g.addEventListener("click", () => select(g.dataset.id));
+    g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(g.dataset.id); } });
+  });
+  paintFocus();
+}
+
+function paintFocus() {
+  const svg = document.getElementById("map");
+  const q = state.query.toLowerCase();
+  const matches = id => !q || id.toLowerCase().includes(q) || JSON.stringify(byId[id].fields || byId[id].summary || "").toLowerCase().includes(q);
+  svg.querySelectorAll(".node").forEach(g => g.classList.toggle("miss", !matches(g.dataset.id)));
+  const sel = state.sel && byId[state.sel] ? state.sel : null;
+  svg.classList.toggle("focus", !!sel);
+  const up = sel ? closure(sel, "up") : new Set(), down = sel ? closure(sel, "down") : new Set();
+  svg.querySelectorAll(".node").forEach(g => {
+    const id = g.dataset.id;
+    g.classList.toggle("sel", id === sel);
+    g.classList.toggle("faded", !!sel && id !== sel && !up.has(id) && !down.has(id));
+  });
+  svg.querySelectorAll(".edge").forEach(e => {
+    const a = e.dataset.a, b = e.dataset.b;
+    const isUp = sel && (a === sel || up.has(a)) && up.has(b);
+    const isDown = sel && (b === sel || down.has(b)) && down.has(a);
+    e.classList.toggle("up", !!isUp);
+    e.classList.toggle("down", !!isDown && !isUp);
+    e.classList.toggle("faded", !!sel && !isUp && !isDown);
+  });
+}
+
+/* ---------- document ---------- */
+function renderDoc() {
+  const doc = document.getElementById("doc"), toc = document.getElementById("toc");
+  const groups = {};
+  B.components.forEach(c => (groups[c.kind] = groups[c.kind] || []).push(c));
+  let html = '<div class="doc-intro">' + prose(B.thesis.intro) + "</div>";
+  let tocHtml = "";
+  DOC_ORDER.forEach(kind => {
+    if (kind === "ST") {
+      html += '<h2 id="sec-ST">Strategy</h2>' + stSection();
+      tocHtml += '<span class="eyebrow">Strategy</span><button data-scroll="sec-ST">roles, rules, commitment</button>';
+      return;
+    }
+    if (!groups[kind]) return;
+    html += '<h2 id="sec-' + kind + '">' + SECTION_NAME[kind] + "</h2>";
+    tocHtml += '<span class="eyebrow">' + SECTION_NAME[kind] + "</span>";
+    groups[kind].forEach(c => {
+      tocHtml += '<button data-scroll="doc-' + c.id + '">' + esc(short(c.id)) + "</button>";
+      const f = c.fields || {}, metric = metricSummary(c);
+      html += '<article class="comp" id="doc-' + esc(c.id) + '"><div class="comp-head"><h3>' + esc(c.id) + "</h3>" +
+        (c.status ? '<span class="pill ' + c.status + '">' + c.status + "</span>" : "") +
+        '<button class="ref on-map" data-go="' + esc(c.id) + '">Open on map</button></div>' +
+        '<p class="summary">' + inline(f.Summary || "") + "</p>" +
+        (metric ? '<div class="metric-inline">Local metric: ' + esc(metric) + "</div>" : "");
+      FIELD_ORDER.forEach(name => {
+        if (f[name] && name !== "Status") html += '<div class="field"><span class="eyebrow">' + esc(name) + "</span><div>" + fieldBody(name, f[name]) + "</div></div>";
+      });
+      if (c.code) html += disclosure("Compiled BASIC unit", c.code.split("\n").length + " lines", c.code);
+      html += "</article>";
+    });
+  });
+  doc.innerHTML = html;
+  toc.innerHTML = tocHtml;
+  wire(doc); wire(toc);
+}
+
+function stSection() {
+  const f = B.strategy || {};
+  let html = "";
+  [["ST.roles", "Roles"], ["ST.rules", "Rules"], ["ST.commitment", "Commitment"]].forEach(([id, label]) => {
+    if (!f[id]) return;
+    html += '<article class="comp" id="doc-' + id + '"><div class="comp-head"><h3>' + id + '</h3></div><p class="summary">' + inline(f[id].Summary || "") + "</p>";
+    if (id === "ST.rules") html += rulesTable();
+    FIELD_ORDER.forEach(name => { if (f[id][name] && name !== "Status") html += '<div class="field"><span class="eyebrow">' + esc(name) + "</span><div>" + fieldBody(name, f[id][name]) + "</div></div>"; });
+    html += "</article>";
+  });
+  return html;
+}
+
+/* ---------- compiled policy ---------- */
+let policyRendered = null;
+function renderPolicy() {
+  if (policyRendered === B.id) return;
+  policyRendered = B.id;
+  const lines = B.policy.split("\n");
+  const sections = [];
+  lines.forEach((l, i) => { const m = l.match(/^' ==== (.+) ====/); if (m) sections.push({ name: m[1], line: i + 1 }); });
+  document.getElementById("pintro").innerHTML = "The whole compiled <span class=\"mono\">policy.bas</span> for " + esc(B.ref || B.id) + ": " + fmt(lines.length) +
+    " lines, " + fmt(B.policy.length) + " bytes of a 131,072-byte limit. It is a build product: change the strategy source and recompile instead of editing it. Underlined names jump to the component that owns them.";
+  document.getElementById("ptoc").innerHTML = '<span class="eyebrow">Units in file order</span>' +
+    sections.map(s => '<button data-line="' + s.line + '">' + esc(s.name) + ' <span class="muted">' + s.line + "</span></button>").join("");
+  document.getElementById("pcode").innerHTML = disclosure("policy.bas", fmt(lines.length) + " lines · build " + B.id, B.policy, { open: true });
+  const d = document.querySelector("#pcode .disc");
+  wire(document.getElementById("pcode"));
+  fillCode(d);
+  document.querySelectorAll("#ptoc [data-line]").forEach(b => b.addEventListener("click", () => {
+    const pre = document.querySelector("#pcode pre");
+    const target = pre.querySelectorAll(".ln")[+b.dataset.line - 1];
+    if (target) target.scrollIntoView({ block: "start", behavior: "smooth" });
+  }));
+}
+
+/* ---------- wiring ---------- */
+function fillCode(disc) {
+  const pre = disc.querySelector("pre");
+  if (pre.dataset.lazy) { pre.innerHTML = highlight(codeStore[disc.dataset.codeId] || "", 1); delete pre.dataset.lazy; }
+}
+function wire(root) {
+  root.querySelectorAll("[data-go]").forEach(b => b.addEventListener("click", () => select(b.dataset.go, true)));
+  root.querySelectorAll("[data-scroll]").forEach(b => b.addEventListener("click", () => {
+    const el = document.getElementById(b.dataset.scroll); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }));
+  root.querySelectorAll(".disc > button").forEach(btn => btn.addEventListener("click", () => {
+    const d = btn.parentElement, open = d.dataset.open !== "true";
+    if (open) fillCode(d);
+    d.dataset.open = open; btn.setAttribute("aria-expanded", open);
+  }));
+  root.querySelectorAll("[data-copy]").forEach(btn => btn.addEventListener("click", () => {
+    const text = codeStore[btn.dataset.copy] || "";
+    const done = () => { btn.textContent = "Copied"; setTimeout(() => btn.textContent = "Copy", 1400); };
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(done).catch(() => {
+      const range = document.createRange(); range.selectNodeContents(document.getElementById(btn.dataset.copy));
+      const s = getSelection(); s.removeAllRanges(); s.addRange(range); btn.textContent = "Selected";
+    });
+  }));
+  root.querySelectorAll(".t-ref").forEach(t => t.addEventListener("click", () => select(t.dataset.go, true)));
+}
+
+function select(id, toMap) {
+  if (!byId[id]) return;
+  state.sel = state.sel === id && !toMap ? null : id;
+  if (toMap && state.view !== "map") setView("map");
+  paintFocus();
+  renderDetail();
+  try { history.replaceState(null, "", state.sel ? "#" + state.sel : location.pathname + location.search); } catch (e) {}
+  if (window.innerWidth <= 1100 && state.sel) document.getElementById("detail").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function setView(view) {
+  state.view = view;
+  document.querySelectorAll(".tab").forEach(t => t.setAttribute("aria-selected", t.dataset.view === view));
+  ["map", "doc", "policy"].forEach(v => document.getElementById("view-" + v).hidden = v !== view);
+  document.getElementById("search").hidden = view === "policy";
+  if (view === "policy") renderPolicy();
+  if (view === "doc" && state.query) {
+    const hit = B.components.find(c => c.id.toLowerCase().includes(state.query.toLowerCase()));
+    if (hit) document.getElementById("doc-" + hit.id).scrollIntoView({ block: "start" });
+  }
+}
+
+function renderHeader() {
+  const title = B.thesis.title.replace(/^Strategy:\s*/, "") || "Strategy";
+  document.getElementById("title").textContent = title.charAt(0).toUpperCase() + title.slice(1);
+  const intro = (B.thesis.intro || "").split(/Reading aid/)[0];
+  const thesisLine = (intro.replace(/\s+/g, " ").match(/Thesis:[^.]*\./) || [""])[0];
+  document.getElementById("thesis").textContent = thesisLine || intro.split("\n")[0];
+  document.getElementById("builds").innerHTML = DATA.builds.map((b, i) => {
+    const v = b.ref ? b.ref.split(":")[1] : b.id;
+    const verdict = lineageVerdict(b);
+    return '<button class="build-btn" type="button" aria-pressed="' + (i === state.build) + '" data-build="' + i + '"><span class="ref">' + esc(v) + "</span>" +
+      '<span class="muted" style="font-size:12px">' + esc(b.id) + "</span>" + (verdict ? '<span class="pill ' + (verdict.verdict === "kept" ? "ok" : "err") + '">' + verdict.verdict + "</span>" : "") + "</button>";
+  }).join("");
+  document.querySelectorAll("[data-build]").forEach(b => b.addEventListener("click", () => switchBuild(+b.dataset.build)));
+  const g = B.gates || {}, gatePass = Object.values(g).every(x => x.passed);
+  const verdict = lineageVerdict(B);
+  let facts = '<div class="eyebrow">This build</div>' +
+    "<div><b class=\"mono\">" + esc(B.ref || "not uploaded") + "</b> · build <span class=\"mono\">" + esc(B.id) + "</span> · compiled " + esc(B.created) + " UTC</div>" +
+    "<div>" + esc(B.subject) + " <span class=\"mono muted\">" + esc(B.commit) + "</span></div>" +
+    '<div>Local gates <span class="pill ' + (gatePass ? "ok" : "err") + '">' + (gatePass ? "G1–G5 passed" : "failed") + "</span> · " +
+    (B.budget ? fmt(B.budget.source_bytes) + " of " + fmt(B.budget.source_limit) + " source bytes" : "") + " · " + esc(B.engine.tag) + "</div>";
+  if (verdict) facts += '<div class="verdict"><span class="pill ' + (verdict.verdict === "kept" ? "ok" : "err") + '">' + verdict.verdict + "</span> " + inline(verdict.evidence) + "</div>";
+  const h = B.hosted;
+  if (h && h.opponents && h.opponents.length) {
+    facts += '<table class="results"><tr><th>Hosted, vs</th><th class="num">games</th><th class="num">won</th><th class="num">rated outcome</th><th class="num">95% CI</th></tr>' +
+      h.opponents.map(o => "<tr><td class=\"mono\" style=\"font-size:12px\">" + esc(o.opponent) + '</td><td class="num">' + o.games + '</td><td class="num">' + pct(o.wins / o.games) +
+        '</td><td class="num">' + o.mean_outcome.toFixed(3) + '</td><td class="num">' + o.ci95[0].toFixed(2) + "–" + o.ci95[1].toFixed(2) + "</td></tr>").join("") + "</table>" +
+      '<div class="muted" style="font-size:11.5px">Rated outcome = clamp(0.5 + glory margin / 1200), 0.5 is even. From downloaded experience-request episodes.</div>';
+  } else facts += '<div class="empty">No downloaded hosted episodes for this policy version.</div>';
+  document.getElementById("facts").innerHTML = facts;
+  wire(document.getElementById("facts"));
+  document.getElementById("legend").innerHTML = ["K", "S", "R", "C", "COM", "SK", "P"].map(k => '<span><span class="dot" style="background:var(--k-' + k + ')"></span>' + KINDS[k].name + "</span>").join("");
+}
+
+function lineageVerdict(b) {
+  const v = b.ref ? b.ref.split(":")[1] : null;
+  for (const c of b.components) for (const e of c.history || []) if (e.ref && e.ref.split(":")[1] === v && e.evidence) return e.evidence;
+  return null;
+}
+
+function switchBuild(i) {
+  state.build = i;
+  prepare();
+  if (state.sel && !byId[state.sel]) state.sel = null;
+  policyRendered = null;
+  renderHeader(); renderMap(); renderDetail(); renderDoc();
+  if (state.view === "policy") renderPolicy();
+}
+
+document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => setView(t.dataset.view)));
+document.getElementById("search").addEventListener("input", e => { state.query = e.target.value.trim(); paintFocus(); });
+document.getElementById("search").addEventListener("keydown", e => {
+  if (e.key !== "Enter") return;
+  const q = state.query.toLowerCase();
+  const hit = Object.keys(byId).find(id => id.toLowerCase().includes(q));
+  if (hit) select(hit, true);
+});
+
+prepare();
+const fromHash = decodeURIComponent((location.hash || "").slice(1));
+state.sel = byId[fromHash] ? fromHash : null;
+renderHeader(); renderMap(); renderDetail(); renderDoc();
+})();
+</script>

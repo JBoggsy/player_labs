@@ -72,6 +72,18 @@ CATALOG: list[dict] = [
      "outputs": "strategy/compiled/<build-id>/ policy, units, map, version, reports and local gate evidence; staging under tmp/strategy/; audit JSON, Markdown and evidence JSONL under analysis/strategy_audit/",
      "exit_codes": "0 completed (audit findings may fail); 1 lint/build/gate or episode loading failure; 2 invalid source or arguments; 3 required tool missing",
      "doc": "pw_strategy.md", "skill": "paintbot-pw-compile"},
+    {"name": "strategy-view", "target": ("py", "pw_strategy_view.py"),
+     "purpose": "One interactive HTML page per set of compiled builds: component map, full strategy document, "
+                "per-component metrics and change history, and the compiled BASIC (hidden until opened).",
+     "when_to_use": "To read and explain the strategy, see how components connect, and drill into one "
+                    "component's spec, activation, A/B history or BASIC unit.",
+     "questions": ["How do the strategy components connect?", "How often does each rule or capability activate?",
+                   "Which version changed this component, and what did the A/B say?"],
+     "inputs": "[--build ID ...] [--telemetry BUILD=DIR ...] [--episodes ROOT] [--fragment] [--out FILE] [--json]",
+     "outputs": "default paintbot_pw_lab/analysis/strategy_view/strategy.html; telemetry recordings for it go "
+                "under analysis/strategy_view/telemetry/<build>/ (pw_intent record)",
+     "exit_codes": "0 ok; 1 some telemetry lines did not parse; 2 unknown build or usage",
+     "doc": "pw_strategy_view.md", "skill": "paintbot-pw-compile"},
     {"name": "doctor", "target": ("self", "doctor"),
      "purpose": "Check the lab is ready: release.env vs the league, built binaries and library, Python deps, "
                 "source clone, shared skill engines. Prints the exact fix command for each problem.",

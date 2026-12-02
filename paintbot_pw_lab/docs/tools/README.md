@@ -19,6 +19,9 @@ uv run python paintbot_pw_lab/tools/pw.py <subcommand> --help    # every flag, w
 | Compile a strategy with Claude or Codex? | `strategy` | `paintbot-pw-compile` |
 | What changed since a build? | `strategy` | `paintbot-pw-compile` |
 | Did recorded beliefs and decisions match the strategy and replay? | `strategy` | `paintbot-pw-compile` |
+| How do the strategy components connect? | `strategy-view` | `paintbot-pw-compile` |
+| How often does each rule or capability activate? | `strategy-view` | `paintbot-pw-compile` |
+| Which version changed this component, and what did the A/B say? | `strategy-view` | `paintbot-pw-compile` |
 | Is the lab ready to run? What do I fix first? | `doctor` |  |
 | Is the loop charter filled in? | `doctor` |  |
 | Which player identity is active? | `doctor` |  |
@@ -73,6 +76,17 @@ Compile immutable BASIC builds and audit strategy telemetry against verified rep
 - **Outputs:** strategy/compiled/<build-id>/ policy, units, map, version, reports and local gate evidence; staging under tmp/strategy/; audit JSON, Markdown and evidence JSONL under analysis/strategy_audit/
 - **Exit codes:** 0 completed (audit findings may fail); 1 lint/build/gate or episode loading failure; 2 invalid source or arguments; 3 required tool missing
 - **Reference:** [pw_strategy.md](pw_strategy.md); skill [`paintbot-pw-compile`](../../.claude/skills/paintbot-pw-compile/SKILL.md)
+
+### strategy-view
+
+One interactive HTML page per set of compiled builds: component map, full strategy document, per-component metrics and change history, and the compiled BASIC (hidden until opened).
+
+- **Command:** `uv run python paintbot_pw_lab/tools/pw.py strategy-view` (runs `paintbot_pw_lab/tools/pw_strategy_view.py`)
+- **When:** To read and explain the strategy, see how components connect, and drill into one component's spec, activation, A/B history or BASIC unit.
+- **Inputs:** [--build ID ...] [--telemetry BUILD=DIR ...] [--episodes ROOT] [--fragment] [--out FILE] [--json]
+- **Outputs:** default paintbot_pw_lab/analysis/strategy_view/strategy.html; telemetry recordings for it go under analysis/strategy_view/telemetry/<build>/ (pw_intent record)
+- **Exit codes:** 0 ok; 1 some telemetry lines did not parse; 2 unknown build or usage
+- **Reference:** [pw_strategy_view.md](pw_strategy_view.md); skill [`paintbot-pw-compile`](../../.claude/skills/paintbot-pw-compile/SKILL.md)
 
 ### doctor
 
